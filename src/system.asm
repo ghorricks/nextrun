@@ -192,6 +192,7 @@ load_stage:
         ld      d, a
         ld      e, 16                   ; DE = bits 15:0
         ld      a, (fh)
+        ld      ix, 0                   ; IXL = 0: seek from the start of the file
         ld      l, 0
         rst     8
         DB      F_SEEK

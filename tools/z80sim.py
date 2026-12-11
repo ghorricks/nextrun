@@ -378,9 +378,9 @@ class Z80:
                 chunk = bytes(m.rd(self.ix + i) for i in range(n))
                 data[hd[1]:hd[1] + n] = chunk
                 hd[1] += n
-        elif func == 0x9F:                                # F_SEEK (BCDE, L=0 absolute)
+        elif func == 0x9F:                                # F_SEEK (BCDE, IXL = 0 absolute)
             hd = m.handles.get(self.a)
-            if not hd or self.l != 0:
+            if not hd or (self.ix & 0xFF) != 0:          # IXL = mode (0 = from the start)
                 ok = False
             else:
                 hd[1] = (self.bc() << 16) | self.de()
