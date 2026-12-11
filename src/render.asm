@@ -320,7 +320,7 @@ rl_two:
         ld      de, (st1+7)             ; start1
         ex      de, hl
         call    cmps                    ; start1 < end0 ?
-        jp      c, rl_merge
+        jp      c, rl_mergex
 rl_simple:
         ld      a, (img_ok)             ; blitter images: the whole line in 2-3 transfers
         or      a

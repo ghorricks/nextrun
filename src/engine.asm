@@ -906,7 +906,10 @@ start_stage:
         ld      bc, 511
         ld      (hl), 0FFh
         ldir
-        ret
+        ; road heights for the first frame: three road updates, as CannonBall does
+        call    road_tick
+        call    road_tick
+        jp      road_tick
 
 ; draw_build: build label centred in the top letterbox (rows 4..10) of both screens
 draw_build:
@@ -1530,6 +1533,7 @@ or_yes:
         INCLUDE "system.asm"
         INCLUDE "inflate.asm"
         INCLUDE "convert.asm"
+        INCLUDE "merge.asm"
 
 code_end:
         IF      code_end > 0BF00h

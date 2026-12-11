@@ -64,6 +64,16 @@ while len(frames) < int(sys.argv[3]):
     if pc == FLIP:
         if started:
             frames.append(t_frame)
+        elif os.environ.get("WIDTH"):                 # jump into the 6-lane stretch first
+            sym = {v: k for k, v in name.items()}
+            addr = {k: v for v, k in sym.items()} if False else {k: a for a, k in sym.items()}
+            wd, ps = int(os.environ["WIDTH"]), int(os.environ.get("POS", "620"))
+            for k, v in (("road_width", wd << 16), ("road_pos", ps << 16)):
+                for i in range(4): m.wr(addr[k] + i, (v >> (8 * i)) & 0xFF)
+            for i in range(2): m.wr(addr["car_x"] + i, ((-wd) >> (8 * i)) & 0xFF)
+            for _ in range(3_000_000):                  # let it settle a few frames
+                cpu.step(); cpu.count += 1
+                if cpu.count % z80sim.IRQ_EVERY == 0: cpu.irq()
         started = True
         t_frame = 0
     if started and not (WAIT <= pc < WAIT + 8):

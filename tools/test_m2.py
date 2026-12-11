@@ -110,7 +110,11 @@ IL = os.environ.get("IL") == "1"   # interlaced: hold each position for 2 frames
 if not IL:
     m.keys[0xFB] = 1             # hold accelerate
 STAGES = [int(v) for v in sys.argv[5].split(",")] if len(sys.argv) > 5 else [0]
-JUMPS = [0, 300, 620, 950, 1300, 1650]
+JUMPS = [int(v) for v in os.environ["JUMPS"].split(",")] if os.environ.get("JUMPS") else [0, 300, 620, 950, 1300, 1650]
+MERGE_HITS = [0]
+jumped = False
+MX = syms.get("mx_runs", -1)
+MCOUNT = {syms[k]: [k, 0] for k in ("rl_merge", "rl_mergex", "rl_simple", "rl_fast") if k in syms}
 plan = [(st, j) for st in STAGES for j in JUMPS for _ in range(2 if IL else 1)]
 plan_i = 0
 PC_PIPE, PC_RENDER, PC_FLIP = syms["pipeline"], syms["render"], syms["request_flip"]
@@ -120,6 +124,8 @@ problems = 0
 budget = 0
 FRAMES = len(plan)
 while frames_checked < FRAMES and budget < 400_000_000:
+    if cpu.pc == MX: MERGE_HITS[0] += 1
+    if cpu.pc in MCOUNT: MCOUNT[cpu.pc][1] += 1
     cpu.step()
     cpu.count += 1
     budget += 1
@@ -135,12 +141,26 @@ while frames_checked < FRAMES and budget < 400_000_000:
                 cpu.push(cpu.pc)
                 cpu.pc = syms["start_stage"]
                 continue
+            jumped = True
+            if os.environ.get("WIDTH"):                      # e.g. 212: the 6-lane stretch
+                wd = int(os.environ["WIDTH"])
+                m.wr(syms["road_width"] + 2, wd & 0xFF); m.wr(syms["road_width"] + 3, wd >> 8)
+                m.wr(syms["car_x"], (-wd) & 0xFF); m.wr(syms["car_x"] + 1, ((-wd) >> 8) & 0xFF)
             m.wr(syms["road_pos"] + 2, j & 0xFF)
             m.wr(syms["road_pos"] + 3, j >> 8)
             m.wr(syms["speed"], 0 if IL else 250)
             m.wr(syms["speed"] + 1, 0)
         rd = snapshot_to_py()
         rd.pipeline()
+        if jumped:
+            # the engine computes road heights on game ticks: after a jump, give it the
+            # reference's heights for this position (heights are checked tick by tick
+            # against CannonBall separately)
+            RY = syms["ROAD_Y"]
+            for jj in range(512):
+                v = rd.road_y[rd.road_p1 + jj] & 0xFFFF
+                m.wr(RY + 2 * jj, v & 0xFF); m.wr(RY + 2 * jj + 1, v >> 8)
+            jumped = False
     elif cpu.pc == PC_RENDER and rd is not None:
         bad = compare(rd)
         pos = v32("road_pos") >> 16
@@ -152,6 +172,7 @@ while frames_checked < FRAMES and budget < 400_000_000:
     elif cpu.pc == PC_FLIP and rd is not None:
         back = v8("back_bank")
         z = layer2(back)
+        print("   overlap lines drawn by the blitter so far:", MERGE_HITS[0], {v[0]: v[1] for v in MCOUNT.values()})
         rd.pos_fine = (rd.pos_fine & ~31) | (v8("sp_ph") & 31)   # stripes: the engine's sped-up phase
         ref = next_render.render_indices(rd, RUNS)
         # road 1's palette entries 9-16 hold the same colours as road 0's 1-8
