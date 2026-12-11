@@ -107,7 +107,13 @@ ld_mag:
         ld      a, (hl)                 ; page count
         ld      (ld_count), a
 ld_loop:
-        ld      a, (ld_page)
+        ld      a, (ld_page)            ; stage pages (46-90) all pass through page 46:
+        cp      STAGE_PAGE0             ; start_stage loads the one it needs
+        jr      c, ld_pg
+        cp      CAR_PAGE0
+        jr      nc, ld_pg
+        ld      a, STAGE_PAGE0
+ld_pg:
         NREGA   57h
         ld      a, (fh)
         ld      ix, 0E000h
@@ -152,288 +158,74 @@ ld_stop:
 ld_halt:
         jr      ld_halt                 ; nothing to play without the data
 
+; load_stage: the 3 pages of stage (stage) from NEXTRUN.DAT into pages 46-48
+; (file offset 16 + (6 + stage * 3) * 8K). Interrupts off while the OS works.
+load_stage:
+        ld      a, i                    ; P/V = interrupts were on
+        push    af
+        di
+        ld      ix, fn_dat
+        call    f_open_r
+        jr      c, ls_fail
+        ld      (fh), a
+        ld      a, (stage)
+        ld      l, a
+        ld      h, 0
+        ld      d, h
+        ld      e, l
+        add     hl, hl
+        add     hl, de                  ; stage * 3
+        ld      de, 6
+        add     hl, de                  ; page index (< 256)
+        ld      a, l                    ; offset = index * 2000h + 16 = (index >> 3) : (index & 7) << 5 : 0 : 16
+        rrca
+        rrca
+        rrca
+        and     1Fh
+        ld      c, a
+        ld      b, 0                    ; BC = bits 31:16
+        ld      a, l
+        and     7
+        rrca
+        rrca
+        rrca                            ; (index & 7) << 5
+        ld      d, a
+        ld      e, 16                   ; DE = bits 15:0
+        ld      a, (fh)
+        ld      l, 0
+        rst     8
+        DB      F_SEEK
+        jr      c, ls_close
+        ld      a, STAGE_PAGE0
+ls_page:
+        push    af
+        NREGA   57h
+        ld      a, (fh)
+        ld      ix, 0E000h
+        ld      bc, 2000h
+        rst     8
+        DB      F_READ
+        pop     bc
+        jr      c, ls_close
+        ld      a, b
+        inc     a
+        cp      STAGE_PAGE0+3
+        jr      nz, ls_page
+ls_close:
+        ld      a, (fh)
+        call    f_close
+ls_fail:
+        pop     af
+        ret     po
+        ei
+        ret
+
 ld_built    DB 0
 msg_a_only  DB 0
 ld_page     DB 0
 ld_count    DB 0
 fh          DB 0
 
-; ---------------------------------------------------------------------------
-; check_update: ask the worker for the newest build; offer it if newer
-check_update:
-        ld      hl, s_checking
-        call    message
-        ld      de, NETBUF+256          ; command line
-        ld      hl, s_http
-        call    str_put
-        ld      hl, NET_HOST
-        call    str_put
-        ld      hl, s_qver
-        call    str_put
-        ld      hl, s_ftmp
-        call    str_put
-        call    cmd_end
-        ld      hl, NETBUF+256
-        call    dot_exec
-        jp      c, cu_offline
-        call    read_tmp                ; reply into NETBUF
-        jp      c, cu_offline
-        ; reply starts with the build id: 9 characters "yymmdd.xx"
-        ld      hl, NETBUF
-        ld      de, BUILD_ID+8          ; after "NRBUILD:"
-        ld      b, 9
-cu_cmp:
-        ld      a, (de)
-        cp      (hl)
-        jr      c, cu_newer             ; ours < theirs
-        jr      nz, cu_same             ; ours > theirs
-        inc     hl
-        inc     de
-        djnz    cu_cmp
-cu_same:
-        ld      hl, s_blank
-        jp      message
-cu_offline:
-        ld      hl, s_offline
-        call    message
-        call    pause
-        ld      hl, s_blank
-        jp      message
-cu_newer:
-        ; "UPDATE TO yymmdd.xx?  Y = DOWNLOAD  N = PLAY"
-        ld      hl, NETBUF
-        ld      de, s_upd_ver
-        ld      bc, 9
-        ldir
-        ld      hl, s_upd
-        call    message
-cu_key:
-        ld      a, 0DFh                 ; Y is bit 4 of row DF
-        in      a, (0FEh)
-        bit     4, a
-        jr      z, do_update
-        ld      a, 7Fh                  ; N is bit 3 of row 7F
-        in      a, (0FEh)
-        bit     3, a
-        jr      nz, cu_key
-        ld      hl, s_blank
-        jp      message
-
-; download the new engine, check it, swap it in, restart
-do_update:
-        ld      hl, s_downloading
-        call    message
-        ; path = second field, size = third field of the reply
-        ld      hl, NETBUF
-du_c1:
-        ld      a, (hl)
-        inc     hl
-        or      a
-        jp      z, du_fail
-        cp      ','
-        jr      nz, du_c1
-        ld      de, NETBUF+256
-        push    hl
-        ld      hl, s_http
-        call    str_put
-        ld      hl, NET_HOST
-        call    str_put
-        ld      hl, s_qdl
-        call    str_put
-        pop     hl
-du_path:
-        ld      a, (hl)
-        or      a
-        jp      z, du_fail
-        cp      ','
-        jr      z, du_pend
-        ld      (de), a
-        inc     hl
-        inc     de
-        jr      du_path
-du_pend:
-        inc     hl
-        push    hl
-        ld      hl, s_part0
-        call    str_put
-        ld      hl, s_fnew
-        call    str_put
-        call    cmd_end
-        pop     hl
-        ; size (decimal, < 60928: one part)
-        ld      de, 0
-du_sz:
-        ld      a, (hl)
-        sub     '0'
-        cp      10
-        jr      nc, du_szd
-        push    hl
-        ld      h, d
-        ld      l, e
-        add     hl, hl
-        add     hl, hl
-        add     hl, de
-        add     hl, hl                  ; *10
-        ld      e, a
-        ld      d, 0
-        add     hl, de
-        ex      de, hl
-        pop     hl
-        inc     hl
-        jr      du_sz
-du_szd:
-        ld      (du_size), de
-        ld      a, d
-        or      e
-        jp      z, du_fail
-        ld      hl, NETBUF+256
-        call    dot_exec
-        jp      c, du_fail
-        ; check: starts with "Next" and is exactly du_size bytes
-        ld      ix, fn_new
-        call    f_open_r
-        jp      c, du_fail
-        ld      (fh), a
-        ld      ix, NETBUF
-        ld      bc, 4
-        rst     8
-        DB      F_READ
-        jr      c, du_badc
-        ld      hl, NETBUF
-        ld      de, s_nexmagic
-        ld      b, 4
-du_mag:
-        ld      a, (de)
-        cp      (hl)
-        jr      nz, du_badc
-        inc     hl
-        inc     de
-        djnz    du_mag
-        ld      hl, 4
-        ld      (du_count), hl
-du_rd:
-        ld      a, (fh)
-        ld      ix, NETBUF
-        ld      bc, 512
-        rst     8
-        DB      F_READ
-        jr      c, du_badc
-        ld      a, b
-        or      c
-        jr      z, du_eof
-        ld      hl, (du_count)
-        add     hl, bc
-        ld      (du_count), hl
-        jr      du_rd
-du_eof:
-        ld      a, (fh)
-        call    f_close
-        ld      hl, (du_count)
-        ld      de, (du_size)
-        or      a
-        sbc     hl, de
-        jr      nz, du_bad
-        ; swap: NEXTRUN.NEX -> NEXTRUN.OLD, NEXTRUN.NEW -> NEXTRUN.NEX
-        ld      ix, fn_old
-        call    f_unlink
-        ld      ix, fn_nex
-        ld      de, fn_old
-        call    f_rename
-        ld      ix, fn_new
-        ld      de, fn_nex
-        call    f_rename
-        ld      hl, s_updated
-        jr      nc, du_done
-        ld      hl, s_savednew          ; could not rename: it stays as NEXTRUN.NEW
-du_done:
-        call    message
-du_k0:
-        xor     a
-        in      a, (0FEh)
-        cpl
-        and     1Fh
-        jr      nz, du_k0               ; all keys up
-du_k1:
-        xor     a
-        in      a, (0FEh)
-        cpl
-        and     1Fh
-        jr      z, du_k1
-        NREG    02h, 1                  ; soft reset
-du_hang:
-        jr      du_hang
-du_badc:
-        ld      a, (fh)
-        call    f_close
-du_bad:
-        ld      ix, fn_new
-        call    f_unlink
-du_fail:
-        ld      hl, s_updfail
-        call    message
-        call    pause
-        call    pause
-        ld      hl, s_blank
-        jp      message
-
-du_size     DW 0
-du_count    DW 0
-
-; pause: about a second at 28MHz (interrupts are off during start-up, so no HALT)
-pause:
-        ld      b, 0
-        ld      c, 110
-pa_l:
-        ex      (sp), hl
-        ex      (sp), hl
-        ex      (sp), hl
-        ex      (sp), hl
-        djnz    pa_l
-        dec     c
-        jr      nz, pa_l
-        ret
-
-; read NEXTRUN.TMP into NETBUF (up to 255 bytes, 0-terminated), then delete it
-read_tmp:
-        ld      ix, fn_tmp
-        call    f_open_r
-        ret     c
-        ld      (fh), a
-        ld      ix, NETBUF
-        ld      bc, 255
-        rst     8
-        DB      F_READ
-        push    af
-        ld      hl, NETBUF
-        add     hl, bc
-        ld      (hl), 0
-        ld      a, (fh)
-        call    f_close
-        ld      ix, fn_tmp
-        call    f_unlink
-        pop     af
-        ret     c
-        ld      a, (NETBUF)
-        cp      '0'
-        ret                             ; carry if the reply doesn't start with a digit
-
-; copy 0-terminated string HL to DE (DE ends on the terminator position)
-str_put:
-        ld      a, (hl)
-        or      a
-        ret     z
-        ld      (de), a
-        inc     hl
-        inc     de
-        jr      str_put
-
-cmd_end:
-        ld      a, 13
-        ld      (de), a
-        inc     de
-        xor     a
-        ld      (de), a
-        ret
 
 ; ---------------------------------------------------------------------------
 ; message: 0-terminated text HL centred in the bottom band (rows 244..250) of both screens

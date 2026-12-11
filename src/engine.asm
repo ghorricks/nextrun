@@ -35,7 +35,8 @@ OFFROAD_MAX EQU 120
 ON_ROAD     EQU 230
 
 ; work RAM tables
-ROAD_Y      EQU 5C00h          ; 512 words
+ROAD_Y      EQU 4000h          ; 512 words (ULA screen memory: the ULA is off; keeps 5B00-5CFF free for NextZXOS)
+IMGOFF      EQU 4400h          ; 256 words: offset of each road line's image within a variant block
 ROAD_X      EQU 6000h          ; 512 words
 LINE_SEL    EQU 6400h          ; 224 words
 COLSLICE    EQU 6600h          ; 512 bytes
@@ -122,6 +123,7 @@ fps_mark        DB 0                    ; vblank count at the last FPS update
 vb_rate         DB 50
 dma_ok          DB 0                    ; 1 = core 3.03+ blitter (zxnDDMA) is used
 interlace       DB 0                    ; 1 = half the road lines drawn each frame (key I)
+img_ok          DB 0                    ; 1 = road line images built (blitter renderer)
 il_old          DB 0
 field           DB 0                   ; vblanks per second
 tick_mul        DB 3                    ; set from NextReg 05h (50/60Hz) at start
@@ -217,8 +219,9 @@ hz50:
         inc     a
 no_dma:
         ld      (dma_ok), a
-        ld      (interlace), a          ; on by default where the blitter can copy
         xor     a
+        ld      (interlace), a          ; off by default (key I)
+        ld      (img_ok), a
         ld      (il_old), a
         ld      (field), a
         call    clear_layer2
@@ -226,6 +229,7 @@ no_dma:
         call    check_update            ; online: offer a newer engine build
         call    load_data               ; NEXTRUN.DAT (made from the user's ROMs) into pages 40+
         call    load_car                ; car and passenger sprites from NEXTRUN.DAT
+        call    build_images            ; road line images for the blitter
         ; IM2
         ld      hl, 0BE00h
         ld      de, 0BE01h
@@ -694,12 +698,8 @@ ps_y0    DB 0
 ; ---------------------------------------------------------------------------
 ; start_stage: palette, track tables, reset road state
 start_stage:
-        ld      a, (stage)
-        ld      b, a
-        add     a, a
-        add     a, b
-        add     a, STAGE_PAGE0
-        NREGA   57h                     ; info page at 0E000h
+        call    load_stage              ; this stage's 3 pages from NEXTRUN.DAT into 46-48
+        NREG    57h, STAGE_PAGE0        ; info page at 0E000h
         ; Layer 2 palette (9-bit): 0 black, 1-16 road, 32-47 ground, 64-127 sky
         NREG    43h, 10h
         NREG    40h, 0
@@ -1401,6 +1401,7 @@ or_yes:
         INCLUDE "system.asm"
         INCLUDE "inflate.asm"
         INCLUDE "convert.asm"
+        INCLUDE "images.asm"
 
 code_end:
         IF      code_end > 0BE00h
@@ -1410,4 +1411,5 @@ code_end:
 ; ---------------------------------------------------------------------------
         ORG     0C000h                  ; bank 0, page 0: read with slot 6 mapped to page 0
         INCLUDE "font.inc"
+        INCLUDE "update.asm"
 data_end:

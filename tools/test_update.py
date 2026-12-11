@@ -48,7 +48,10 @@ print("1 missing data: stopped at ld_halt" if syms["ld_halt"] <= cpu.pc < syms["
 # 2. offline: loads the data and reaches the game loop
 m, cpu = machine({"NEXTRUN.NEX": nex, "NEXTRUN.DAT": dat})
 reached = run(cpu, m, 8_000_000, stop=lambda: cpu.pc == syms["main_loop"])
-same = all(m.ram[(40 + k) * 0x2000:(41 + k) * 0x2000] == dat[16 + k * 0x2000:16 + (k + 1) * 0x2000] for k in range(51))
+page = lambda p: m.ram[p * 0x2000:(p + 1) * 0x2000]
+filepg = lambda k: dat[16 + k * 0x2000:16 + (k + 1) * 0x2000]
+same = (all(page(40 + k) == filepg(k) for k in range(6)) and all(page(91 + k) == filepg(51 + k) for k in range(3))
+        and all(page(46 + k) == filepg(6 + k) for k in range(3)))   # stage 1 loaded on demand into 46-48
 print(f"2 offline: reached game {reached}, data pages loaded correctly {same}")
 reached = run(cpu, m, 3_000_000, stop=lambda: m.nr[0x12] == 14)
 print(f"   first frame flipped to screen B: {reached}")

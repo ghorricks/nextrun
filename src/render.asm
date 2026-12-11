@@ -184,6 +184,20 @@ road_line:
         ld      (col0+3), a             ; exterior = ground
         ld      (col1+3), a
         ld      c, b
+        ld      a, b                    ; stripe pattern -> image variant (FFh: none)
+        and     0Fh
+        ld      e, 0
+        jr      z, rv_ok
+        inc     e
+        cp      12
+        jr      z, rv_ok
+        inc     e
+        cp      15
+        jr      z, rv_ok
+        ld      e, 0FFh
+rv_ok:
+        ld      a, e
+        ld      (rl_var), a
         ld      ix, col0
         ld      e, 1
         call    rl_cols
@@ -267,6 +281,13 @@ rl_two:
         call    cmps                    ; start1 < end0 ?
         jp      c, rl_merge
 rl_simple:
+        ld      a, (img_ok)             ; blitter images: the whole line in 2-3 transfers
+        or      a
+        jr      z, rl_slow
+        ld      a, (rl_var)
+        inc     a
+        jp      nz, rl_fast
+rl_slow:
         ld      hl, 0
         ld      (seg_x0), hl
         ld      a, (vis0)
@@ -531,6 +552,10 @@ em_row:
 ; stride 256, physical address of the back buffer + x * 256 + row)
 DMA_MIN     EQU 24
 em_dma:
+        ld      a, 0DFh                 ; physical, 2D, fill (another mode may be set)
+        out     (6Bh), a
+        ld      a, 0Bh
+        out     (6Bh), a
         ld      hl, (dma_base)
         add     hl, de                  ; H = address bits 23:16, L = bits 15:8
         ld      a, 0E7h                 ; rows = count
@@ -728,6 +753,8 @@ dma_setup:
         DB      0DFh, 0Bh               ; physical, 2D, fill
         DB      0E3h, 1, 0              ; row length 1
         DB      0EFh, 0, 1              ; port B stride 256 (next column)
+        DB      0EBh, 1, 0              ; port A stride 1 (image copies)
+        DB      0F3h, 0                 ; transparent colour 0 (image copies)
 dma_setup_len EQU $ - dma_setup
 dma_base    DW 0
 

@@ -240,11 +240,7 @@ pl_y:
         jp      do_road_data
 
 map_path:
-        ld      a, (stage)
-        ld      b, a
-        add     a, a
-        add     a, b                    ; *3
-        add     a, STAGE_PAGE0+1
+        ld      a, STAGE_PAGE0+1        ; the current stage is always loaded at 46-48
         NREGA   56h
         inc     a
         NREGA   57h

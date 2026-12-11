@@ -40,7 +40,7 @@ def sprites():
 
 
 m.keys[0xFB] = 1                     # accelerate
-run(2_500_000)
+run(8_000_000)
 info = page(93)
 npat = info[0x2F0]
 pats = page(91) + page(92)

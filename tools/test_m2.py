@@ -154,7 +154,9 @@ while frames_checked < FRAMES and budget < 400_000_000:
         back = v8("back_bank")
         z = layer2(back)
         ref = next_render.render_indices(rd, RUNS)
-        diff = [i for i in range(320 * 256) if z[i] != ref[i] and 16 <= i // 320 < 240]
+        # road 1's palette entries 9-16 hold the same colours as road 0's 1-8
+        same = lambda c: c - 8 if 9 <= c <= 16 else c
+        diff = [i for i in range(320 * 256) if same(z[i]) != same(ref[i]) and 16 <= i // 320 < 240]
         # sky lines are only redrawn when needed, so compare road lines only
         road_rows = {y + 16 for y in range(224) if rd.lines.get(y) is not None}
         rdiff = [i for i in diff if i // 320 in road_rows]

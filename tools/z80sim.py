@@ -18,7 +18,7 @@ class Next:
         self.nr_sel = 0
         self.dma = {"pend": None, "need": 0, "buf": [], "flags": 0, "rows": 1, "rowlen": 1,
                     "strb": 1, "fill": 0, "ext_b": 0, "b": 0, "dir_ab": True,
-                    "stra": 1, "ext_a": 0, "a": 0}
+                    "stra": 1, "ext_a": 0, "a": 0, "trans": 0}
         self.dma_bytes = 0                               # bytes moved (for timing estimates)
         self.dma_t = 0                                   # estimated T: fill 3 a byte, copy 6
         self.l2_pal = [0] * 256
@@ -77,20 +77,21 @@ class Next:
             elif c == 0xD7: d["ext_a"] = w
             elif c == 0x1D: d["a"], d["dir_ab"] = w, True
             elif c == 0xF7: d["fill"] = w
+            elif c == 0xF3: d["trans"] = w
             elif c == 0xDB: d["ext_b"] = w
             elif c == 0xAD: d["b"] = w
             return
         if v in self.DMA_FOLLOW:
             d["pend"], d["need"], d["buf"] = v, self.DMA_FOLLOW[v], []
         elif v == 0xC3:
-            d.update(flags=0, rows=1, rowlen=1, strb=1, fill=0, ext_b=0, stra=1, ext_a=0)
+            d.update(flags=0, rows=1, rowlen=1, strb=1, fill=0, ext_b=0, stra=1, ext_a=0, trans=0)
         elif v == 0x05:
             d["dir_ab"] = True
         elif v in (0x83, 0xCF, 0x14, 0x10, 0x82):
             pass
         elif v == 0x87:
             f = d["flags"]
-            if f not in (0x0B, 0x03):
+            if f not in (0x0B, 0x03, 0x07):
                 raise NotImplementedError(f"DMA flags {f:02X}")
             start = (d["ext_b"] << 16) | d["b"]
             src = (d["ext_a"] << 16) | d["a"]
@@ -105,7 +106,9 @@ class Next:
                         self.ram[p] = d["fill"]
                         self.dma_t += 3
                     else:
-                        self.ram[p] = self.ram[sa + k - 0x40000]
+                        v = self.ram[sa + k - 0x40000]
+                        if not (f & 0x04 and v == d["trans"]):
+                            self.ram[p] = v
                         self.dma_t += 6
                     self.dma_bytes += 1
         else:
