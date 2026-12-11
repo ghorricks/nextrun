@@ -66,7 +66,7 @@ r = subprocess.run(["pasmo", "--bin", "engine.asm", raw, sym], cwd=SRC, capture_
 if r.returncode:
     sys.exit(r.stdout + r.stderr)
 syms = {m.group(1): int(m.group(2), 16) for m in re.finditer(r"^(\w+)\s+EQU\s+0?([0-9A-F]+)H", open(sym).read(), re.M)}
-base = 0x5B00                      # pasmo emits from the lowest ORG (work RAM)
+base = 0x7A00                      # pasmo emits from the lowest ORG (engine variables)
 data = open(raw, "rb").read()
 engine = data[0x8000 - base:].ljust(0x8000, b"\0")[:0x8000]
 open(os.path.join(BUILD, "engine.bin"), "wb").write(engine)

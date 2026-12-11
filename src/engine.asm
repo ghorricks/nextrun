@@ -6,7 +6,7 @@
 ; converted from the user's own OutRun ROM set by tools/nextrun_convert.py.
 ;
 ; Memory:  0000-3FFF Layer 2 window while drawing (2 x 8K pages = 64 columns)
-;          4000-5AFF unused (ULA off)     5B00-7FFF work RAM (bank 5)
+;          4000-5BFF unused (ULA off, 5B00 = NextZXOS sysvars)  5C00-7FFF work RAM (bank 5)
 ;          8000-BDFF code (bank 2)        BE00 IM2 table, BFBF jump
 ;          C000-FFFF data windows (height / path / runs / colours / stage info)
 ; Layer 2: 320x256, buffers in 16K banks 9-13 and 14-18.
@@ -58,7 +58,7 @@ I_WH        EQU 0100h
 I_CURV      EQU 0400h
 
 ; ---- variables ------------------------------------------------------------
-        ORG     5B00h
+        ORG     7A00h                   ; engine variables (clear of the NextZXOS system variables at 5B00-5BFF)
 road_pos        DS 4
 road_pos_old    DW 0
 pos_change      DW 0
