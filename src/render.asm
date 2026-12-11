@@ -36,6 +36,8 @@ rn_ls:
         ld      (ry), a
 rn_line:
         ld      a, (ry)
+        call    em_row
+        ld      a, (ry)
         ld      l, a
         ld      h, 0
         add     hl, hl
@@ -302,7 +304,7 @@ rs_no:
         ret
 
 ; rl_draw: exterior up to the road's start, then its runs (adjacent runs of the same
-; colour are filled together). IX road state, IY colour table.
+; colour are filled together). IX road state, IY colour table (col0 / col1 in COLTAB).
 rl_draw:
         ld      a, (col0+3)
         ld      l, (ix+7)
@@ -310,107 +312,173 @@ rl_draw:
         call    emit                    ; [x0, start)
         ld      l, (ix+5)
         ld      h, (ix+6)
-        ld      (rd_hs), hl
+        ld      (rdw_hs+1), hl
+        push    iy
+        pop     hl
+        ld      a, l
+        ld      (rdw_t0+1), a
+        ld      (rdw_t1+1), a
         ld      hl, (run_base)
         ld      de, 5
         add     hl, de
-        ld      (rd_vp), hl
-        ld      de, 17
-        add     hl, de
-        ld      (rd_xp), hl             ; -> x[1]
-        ld      hl, (rd_vp)
-        call    rd_colour               ; C = colour of run 0
+        ex      de, hl                  ; DE -> value of run 0
+        ld      a, (de)
+rdw_t0:
+        add     a, 0
+        ld      l, a
+        ld      h, COLTAB / 256
+        ld      c, (hl)                 ; colour of the current run
         ld      a, (rl_n)
+        ld      b, a
 rdw_loop:
-        ld      (rd_cnt), a
-        dec     a
+        dec     b
         jr      z, rdw_last
-        ld      b, c
-        call    rd_colour               ; C = colour of the next run
-        ld      a, c
-        cp      b
-        jr      nz, rdw_end
-        ; same colour: just move past this boundary
-        ld      hl, (rd_xp)
-        inc     hl
-        inc     hl
-        ld      (rd_xp), hl
-        ld      a, (rd_cnt)
-        dec     a
-        jr      rdw_loop
-rdw_end:
+        inc     de                      ; next run's value
+        ld      a, (de)
+rdw_t1:
+        add     a, 0
+        ld      l, a
+        ld      a, (hl)
+        cp      c
+        jr      z, rdw_loop             ; same colour: carry on
+        push    af
         push    bc
-        ld      hl, (rd_xp)
-        ld      e, (hl)
+        push    de
+        ld      a, e                    ; its start x is at (DE & FFC0h) + 20 + 2k
+        and     3Fh
+        add     a, a
+        add     a, 10
+        ld      l, a
+        ld      a, e
+        and     0C0h
+        or      l
+        ld      l, a
+        ld      h, d
+        ld      a, (hl)
         inc     hl
-        ld      d, (hl)
-        inc     hl
-        ld      (rd_xp), hl
-        ex      de, hl
-        ld      de, (rd_hs)
+        ld      h, (hl)
+        ld      l, a
+rdw_hs:
+        ld      de, 0
         or      a
         sbc     hl, de
-        pop     bc
-        ld      a, b
-        push    bc
+        ld      a, c
         call    emit
+        pop     de
         pop     bc
-        ret     c                       ; line complete
-        ld      a, (rd_cnt)
-        dec     a
+        jr      c, rdw_full
+        pop     af
+        ld      c, a
+        ld      h, COLTAB / 256
         jr      rdw_loop
+rdw_full:
+        pop     af
+        scf
+        ret                             ; line complete
 rdw_last:
         ld      hl, (rl_hi)
-        ld      de, (rd_hs)
+        ld      de, (rdw_hs+1)
         or      a
         sbc     hl, de
         ld      a, c
         jp      emit
 
-; C = colour (via IY table) of the value at (rd_vp); rd_vp += 1
-rd_colour:
-        ld      hl, (rd_vp)
-        ld      e, (hl)
-        inc     hl
-        ld      (rd_vp), hl
-        ld      d, 0
-        push    iy
-        pop     hl
-        add     hl, de
-        ld      c, (hl)
-        ret
-rd_hs   DW      0
-rd_cnt  DB      0
 
-; emit: A = colour, HL = end x (signed). Fills [seg_x0, min(end, 320)).
-; Carry set when the line is complete.
+; emit: A = colour, HL = end x (signed). Fills [seg_x0, min(end, 320)) on row (ry) + 16
+; (em_row, set per line). Carry set when the line is complete. Splits at the 64-column
+; windows mapped in slots 0-1 and jumps into the unrolled column fill (cf_block).
 emit:
-        ld      (seg_col), a
+        ld      (em_c1+1), a
+        ld      (em_c2+1), a
         ld      de, (seg_x0)
         or      a
-        sbc     hl, de                  ; count (small values: no overflow)
+        sbc     hl, de                  ; count
         jr      z, em_no
         jp      m, em_no
-        push    hl
-        add     hl, de
-        ld      bc, -321
-        add     hl, bc                  ; carry if x0 + count >= 321
-        pop     hl
-        jr      nc, em_go
+        ld      b, h
+        ld      c, l
+        add     hl, de                  ; end
+        ld      a, h
+        or      a
+        jr      z, em_go                ; end < 256
+        dec     a
+        jr      nz, em_clamp            ; end >= 512
+        ld      a, l
+        cp      41h
+        jr      c, em_go                ; end <= 320
+em_clamp:
         ld      hl, 320
         or      a
         sbc     hl, de
         ld      b, h
         ld      c, l
-        call    fill_run
+em_go:                                  ; DE = x, BC = count >= 1
+        ld      a, e
+        rlca
+        rlca
+        and     3
+        bit     0, d
+        jr      z, em_w
+        or      4
+em_w:
+        ld      hl, win_cur
+        cp      (hl)
+        jr      nz, em_map
+em_mapped:
+        ld      a, e
+        and     3Fh
+        ld      h, a                    ; column within the window
+        neg
+        add     a, 64                   ; room 1..64
+        inc     b
+        dec     b
+        jr      nz, em_part
+        cp      c
+        jr      nc, em_last
+em_part:                                ; fill to the end of this window and go on
+        ld      l, a
+        add     a, e
+        ld      e, a
+        jr      nc, em_p1
+        inc     d
+em_p1:
+        ld      a, c
+        sub     l
+        ld      c, a
+        jr      nc, em_p2
+        dec     b
+em_p2:
+        ld      a, l
+        add     a, a
+        cpl
+        add     a, (cf_end AND 0FFh) + 1
+        ld      (em_j1+1), a
+em_r1:
+        ld      l, 0
+em_c1:
+        ld      a, 0
+em_j1:
+        call    cf_end
+        jr      em_go
+em_last:                                ; the rest fits in this window
+        ld      a, c
+        add     a, e
+        ld      e, a
+        jr      nc, em_l1
+        inc     d
+em_l1:
         ld      (seg_x0), de
-        scf
-        ret
-em_go:
-        ld      b, h
-        ld      c, l
-        call    fill_run
-        ld      (seg_x0), de
+        ld      a, c
+        add     a, a
+        cpl
+        add     a, (cf_end AND 0FFh) + 1
+        ld      (em_j2+1), a
+em_r2:
+        ld      l, 0
+em_c2:
+        ld      a, 0
+em_j2:
+        call    cf_end
         ld      a, d                    ; exactly 320 = 0140h ?
         dec     a
         jr      nz, em_no
@@ -421,20 +489,7 @@ em_go:
 em_no:
         or      a
         ret
-
-; fill_run: DE = x (0..319), BC = count >= 1, colour seg_col, row (ry) + 16. DE += count.
-fill_run:
-        ld      a, e
-        rlca
-        rlca
-        and     3
-        bit     0, d
-        jr      z, fr_w
-        or      4
-fr_w:
-        ld      hl, win_cur
-        cp      (hl)
-        jr      z, fr_mapped
+em_map:
         ld      (hl), a
         add     a, a
         ld      hl, win_base
@@ -442,54 +497,13 @@ fr_w:
         NREGA   50h
         inc     a
         NREGA   51h
-fr_mapped:
-        ld      a, e
-        and     3Fh
-        ld      h, a                    ; column in window
-        neg
-        add     a, 64                   ; room (1..64)
-        inc     b
-        dec     b
-        jr      nz, fr_n
-        cp      c
-        jr      c, fr_n
-        ld      a, c
-fr_n:
-        ld      (cf_n), a
-        add     a, e                    ; x += n
-        ld      e, a
-        jr      nc, fr_nc
-        inc     d
-fr_nc:
-        ld      a, (cf_n)
-        neg
-        add     a, c                    ; count -= n
-        ld      c, a
-        jr      c, fr_nb
-        dec     b
-fr_nb:
-        push    de
-        push    bc
-        ld      a, (ry)
+        jr      em_mapped
+
+; em_row: set the fill row for arcade line A
+em_row:
         add     a, 16
-        ld      l, a
-        ld      a, (cf_n)
-        add     a, a
-        ld      e, a
-        ld      d, 0
-        push    hl
-        ld      hl, cf_end
-        or      a
-        sbc     hl, de
-        ld      (cf_jp+1), hl
-        pop     hl
-        ld      a, (seg_col)
-        call    cf_jp
-        pop     bc
-        pop     de
-        ld      a, b
-        or      c
-        jr      nz, fill_run
+        ld      (em_r1+1), a
+        ld      (em_r2+1), a
         ret
 
 ; ---------------------------------------------------------------------------
@@ -688,30 +702,6 @@ rd_vp   DW      0
 rd_xp   DW      0
 
 ; ---------------------------------------------------------------------------
-; colfill: B pixels (1..64) down the column direction: (hl) = a, h++
-colfill:
-        ex      af, af'
-        ld      a, b
-        ld      (cf_n), a
-        add     a, a
-        ld      e, a
-        ld      d, 0
-        push    hl
-        ld      hl, cf_end
-        or      a
-        sbc     hl, de
-        ld      (cf_jp+1), hl
-        pop     hl
-        ex      af, af'
-cf_jp:
-        jp      0
-        REPT    64
-        ld      (hl), a
-        inc     h
-        ENDM
-cf_end:
-        ret
-cf_n    DB      0
 
 ; ---------------------------------------------------------------------------
 co0       DW 0
@@ -725,7 +715,5 @@ seg_col   DB 0
 win_base  DB 0
 win_cur   DB 0
 run_base  DW 0
-col0      DS 8
-col1      DS 8
 st0       DS 11
 st1       DS 11

@@ -44,6 +44,9 @@ LSTATE_B    EQU 6900h          ; 224 bytes
 ROAD_UNK    EQU 6A00h          ; 64 words
 WHLIST      EQU 6A80h          ; 32 x 8 bytes
 CURV        EQU 6B80h          ; 079Ch+320 bytes
+COLTAB      EQU 7B00h          ; colour tables col0 / col1 (one page, for fast lookups)
+col0        EQU COLTAB
+col1        EQU COLTAB+8
 CARINFO     EQU 7500h          ; car / passenger sprite info from NEXTRUN.DAT (512 bytes)
 CAR_PAGE0   EQU 91             ; sprite patterns (2 pages)
 CAR_INFO_PG EQU 93
@@ -113,6 +116,10 @@ flip_req        DB 0
 frames          DB 0
 last_frames     DB 0
 tick_acc        DB 0
+fps_cnt         DB 0                    ; frames drawn since the last FPS update
+fps_disp        DB 0                    ; frames drawn in the last second
+fps_mark        DB 0                    ; vblank count at the last FPS update
+vb_rate         DB 50                   ; vblanks per second
 tick_mul        DB 3                    ; set from NextReg 05h (50/60Hz) at start
 tick_div        DB 5
 controls        DB 0
@@ -130,6 +137,16 @@ hud_buf         DS 12
 
 ; ---------------------------------------------------------------------------
         ORG     8000h
+        jp      start
+; unrolled column fill (kept inside one 256-byte page so callers patch only the low byte
+; of the address): enter at cf_end - 2n with A = colour, HL = first pixel
+cf_block:
+        REPT    64
+        ld      (hl), a
+        inc     h
+        ENDM
+cf_end:
+        ret
 start:
         di
         ld      sp, 0BE00h
@@ -172,10 +189,18 @@ start:
         in      a, (c)
         and     04h
         ld      hl, 0503h               ; 50Hz: 3 per vblank, tick at 5
+        ld      c, 50
         jr      z, hz50
         ld      hl, 0201h               ; 60Hz: 1 per vblank, tick at 2
+        ld      c, 60
 hz50:
         ld      (tick_mul), hl          ; tick_mul, tick_div
+        ld      a, c
+        ld      (vb_rate), a
+        xor     a
+        ld      (fps_cnt), a
+        ld      (fps_disp), a
+        ld      (fps_mark), a
         call    clear_layer2
         call    draw_build
         call    check_update            ; online: offer a newer engine build
@@ -230,6 +255,8 @@ isr_nf:
         reti
 
 request_flip:
+        ld      hl, fps_cnt
+        inc     (hl)
         ld      a, (back_bank)
         ld      (flip_req), a
 rf_wait:
@@ -793,6 +820,37 @@ dh_lz:
 dh_g:
         ld      de, 320-8-9*6
         call    draw_text
+        ; frames per second, measured over each second of vblanks
+        ld      a, (fps_mark)
+        ld      b, a
+        ld      a, (frames)
+        sub     b
+        ld      hl, vb_rate
+        cp      (hl)
+        jr      c, dh_fps
+        ld      a, (frames)
+        ld      (fps_mark), a
+        ld      a, (fps_cnt)
+        ld      (fps_disp), a
+        xor     a
+        ld      (fps_cnt), a
+dh_fps:
+        ld      a, (fps_disp)
+        ld      l, a
+        ld      h, 0
+        ld      ix, hud_buf
+        ld      bc, 10
+        call    hud_digit
+        ld      a, l
+        add     a, '0'
+        ld      (ix+0), a
+        ld      hl, hud_fps
+        ld      de, hud_buf+2
+        ld      bc, 5
+        ldir
+        ld      hl, hud_buf
+        ld      de, 72
+        call    draw_text
         NREG    50h, 0FFh
         ld      a, 0FFh
         ld      (win_cur), a
@@ -812,6 +870,7 @@ hd_l:
         ret
 
 hud_kmh  DB      " KM/H", 0
+hud_fps  DB      " FPS", 0
 hud_low  DB      "GEAR LOW ", 0
 hud_high DB      "GEAR HIGH", 0
 

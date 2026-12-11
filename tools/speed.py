@@ -42,6 +42,7 @@ def cost(m, pc):
 m = z80sim.Next()
 cpu = z80sim.Z80(m)
 z80sim.load_nex(m, cpu, sys.argv[1])
+m.vfs['NEXTRUN.DAT'] = open(sys.argv[4] if len(sys.argv) > 4 else '../build/NEXTRUN.DAT', 'rb').read()
 syms = {}
 for line in open(sys.argv[2]):
     p = line.split()
@@ -77,5 +78,5 @@ tot = sum(per.values())
 groups = collections.Counter()
 for k, v in per.items():
     groups[k] += v
-for k, v in groups.most_common(18):
+for k, v in groups.most_common(45):
     print(f"{100 * v / tot:5.1f}% {k}")
