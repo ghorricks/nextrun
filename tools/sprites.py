@@ -91,7 +91,9 @@ def to_patterns(width, height, rows):
 
 
 def car_pages(rom_path, rom0):
-    """Pattern pages (2 x 8K) and an info page for the car and passengers."""
+    """Pattern pages (3 x 8K) and an info page for the car and passengers.
+    Info: palettes 0x000, car frames 0x100 + k * 8 (k = level * 3 + slope),
+    passengers 0x150 + k * 4, passenger offsets 0x180, pattern count 0x2F0."""
     words = load_sprite_rom(rom_path)
     patterns = []
     info = bytearray(0x2000)
@@ -103,23 +105,23 @@ def car_pages(rom_path, rom0):
             r, g, b = (min(7, round(v * 7 / 255)) for v in c)
             info[k * 32 + j * 2] = (r << 5) | (g << 2) | (b >> 1)
             info[k * 32 + j * 2 + 1] = b & 1
-    # car: flat-road frames for turn levels 0, 1, 2 (table entries 0, 3, 6)
-    for lvl in range(3):
-        e = SPRITE_FERRARI_FRAMES + (lvl * 3) * 8
+    # car: all 9 frames, entry k = steering level * 3 + slope (flat, up, steeper up)
+    for k in range(9):
+        e = SPRITE_FERRARI_FRAMES + k * 8
         fa = rom0.r32(e)
         pass_idx = rom0.r16(e + 4)
         x_off = rom0.r16(e + 6)
         w, h, rows = decode_frame(rom0, words, fa)
         tw, th, pats = to_patterns(w, h, rows)
-        struct.pack_into("<BBBBhBB", info, 0x100 + lvl * 8, len(patterns), tw, th, h, x_off, pass_idx, w)
+        struct.pack_into("<BBBBhBB", info, 0x100 + k * 8, len(patterns), tw, th, h, x_off, pass_idx, w)
         patterns += pats
-        report.append(("car", lvl, w, h, rows))
+        report.append(("car", k, w, h, rows))
     # passengers: male/female, two hair frames each
     for k in range(4):
         fa = rom0.r32(SPRITE_PASS_FRAMES + k * 4)
         w, h, rows = decode_frame(rom0, words, fa)
         tw, th, pats = to_patterns(w, h, rows)
-        struct.pack_into("<BBBB", info, 0x140 + k * 4, len(patterns), tw, th, h)
+        struct.pack_into("<BBBB", info, 0x150 + k * 4, len(patterns), tw, th, h)
         patterns += pats
         report.append(("pass", k, w, h, rows))
     # passenger offsets (x, y words) for frames 0..95 bytes of each table
@@ -128,7 +130,7 @@ def car_pages(rom_path, rom0):
             x = rom0.r16(base + k * 4)
             y = rom0.r16(base + k * 4 + 2)
             struct.pack_into("<hh", info, 0x180 + t * 96 + k * 4, x, y)
-    assert len(patterns) <= 128, f"{len(patterns)} sprite patterns"
+    assert len(patterns) <= 192, f"{len(patterns)} sprite patterns"
     info[0x2F0] = len(patterns)       # after the passenger offsets (0x180-0x23F)
-    pat = b"".join(patterns).ljust(0x4000, b"\0")
-    return [pat[:0x2000], pat[0x2000:]], bytes(info), report
+    pat = b"".join(patterns).ljust(0x6000, b"\0")
+    return [pat[:0x2000], pat[0x2000:0x4000], pat[0x4000:]], bytes(info), report

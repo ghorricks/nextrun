@@ -50,7 +50,7 @@ col0        EQU COLTAB
 col1        EQU COLTAB+8
 CARINFO     EQU 7500h          ; car / passenger sprite info from NEXTRUN.DAT (512 bytes)
 CAR_PAGE0   EQU 91             ; sprite patterns (2 pages)
-CAR_INFO_PG EQU 93
+CAR_INFO_PG EQU 94
 
 ; stage info page offsets (tools/pack.py)
 I_PAL       EQU 010h
@@ -121,11 +121,11 @@ fps_cnt         DB 0                    ; frames drawn since the last FPS update
 fps_disp        DB 0                    ; frames drawn in the last second
 fps_mark        DB 0                    ; vblank count at the last FPS update
 vb_rate         DB 50
+game_on         DB 0                    ; 1 once IM2 is set up and interrupts are on
+car_incl        DB 0                    ; car slope frame 0-2 (patterns loaded for it)
+car_src         DS 9                    ; each car frame's first pattern in NEXTRUN.DAT
 dma_ok          DB 0                    ; 1 = core 3.03+ blitter (zxnDDMA) is used
-interlace       DB 0                    ; 1 = half the road lines drawn each frame (key I)
 img_ok          DB 0                    ; 1 = road line images built (blitter renderer)
-il_old          DB 0
-field           DB 0                   ; vblanks per second
 tick_mul        DB 3                    ; set from NextReg 05h (50/60Hz) at start
 tick_div        DB 5
 controls        DB 0
@@ -220,10 +220,8 @@ hz50:
 no_dma:
         ld      (dma_ok), a
         xor     a
-        ld      (interlace), a          ; off by default (key I)
         ld      (img_ok), a
-        ld      (il_old), a
-        ld      (field), a
+        ld      (game_on), a
         call    clear_layer2
         call    draw_build
         call    check_update            ; online: offer a newer engine build
@@ -246,9 +244,12 @@ no_dma:
         ld      i, a
         im      2
         call    start_stage
+        ld      a, 1
+        ld      (game_on), a
         ei
 main_loop:
         call    update
+        call    car_slope               ; car frames for uphill (arcade test)
         call    pipeline
         call    render
         call    draw_hud
@@ -334,26 +335,172 @@ lc_pal:
         ld      de, CARINFO
         ld      bc, 0200h
         ldir
-        NREG    56h, CAR_PAGE0
-        NREG    57h, CAR_PAGE0+1
-        ld      bc, 303Bh
-        xor     a
-        out     (c), a
-        ld      a, (CARINFO+1F0h)       ; pattern count
-        ld      d, a
-        ld      e, 0
-        srl     d
-        rr      e                       ; count * 128 bytes
-        ld      hl, 0C000h
-        ld      bc, 5Bh
-lc_pat:
+        ; car table (9 frames: steering level * 3 + slope): keep each frame's pattern
+        ; number in NEXTRUN.DAT, then point it at its sprite slot (level * 18)
+        ld      hl, CARINFO
+        ld      de, car_src
+        ld      b, 0
+lc_car:
         ld      a, (hl)
-        out     (c), a
+        ld      (de), a
+        inc     de
+        ld      a, b                    ; level = k / 3
+        ld      c, 0
+lc_div:
+        cp      3
+        jr      c, lc_lv
+        sub     3
+        inc     c
+        jr      lc_div
+lc_lv:
+        ld      a, c
+        add     a, a
+        add     a, a
+        add     a, a
+        add     a, c
+        add     a, a                    ; level * 18
+        ld      (hl), a
+        push    de
+        ld      de, 8
+        add     hl, de
+        pop     de
+        inc     b
+        ld      a, b
+        cp      9
+        jr      nz, lc_car
+        ; passengers: their patterns follow the cars in the file; slots 54 on
+        ld      a, (CARINFO+050h)
+        ld      (lc_p0), a
+        ld      hl, CARINFO+050h
+        ld      b, 4
+lc_pas:
+        ld      a, (lc_p0)
+        ld      c, a
+        ld      a, (hl)
+        sub     c
+        add     a, 54
+        ld      (hl), a
         inc     hl
-        dec     de
-        ld      a, d
-        or      e
-        jr      nz, lc_pat
+        inc     hl
+        inc     hl
+        inc     hl
+        djnz    lc_pas
+        ld      a, (lc_p0)              ; upload them: count = total - first passenger
+        ld      c, a
+        ld      a, (CARINFO+1F0h)
+        sub     c
+        ld      b, a
+        ld      a, c
+        ld      c, 54
+        call    pat_upload
+        xor     a
+        ld      (car_incl), a
+        jp      car_upload
+lc_p0   DB      0
+
+; car_upload: the 3 steering frames for slope A (0-2) into sprite slots 0, 18, 36
+car_upload:
+        ld      (car_incl_up), a
+        di                              ; the ISR uses port 303Bh too
+        ld      c, 0
+        ld      hl, car_src
+        ld      a, (car_incl_up)
+        ld      e, a
+        ld      d, 0
+        add     hl, de
+cu_lv:
+        push    hl
+        push    bc
+        ld      a, (hl)                 ; pattern in the file
+        ld      b, 18
+        call    pat_upload
+        pop     bc
+        pop     hl
+        inc     hl
+        inc     hl
+        inc     hl                      ; next level, same slope
+        ld      a, c
+        add     a, 18
+        ld      c, a
+        cp      54
+        jr      nz, cu_lv
+        jp      ints_back
+car_incl_up DB  0
+
+; pat_upload: B patterns from NEXTRUN.DAT pattern A (pages 91-93) to sprite slot C (even)
+pat_upload:
+        push    bc
+        ld      l, a                    ; source: page 91 + A / 64, C000h + (A & 63) * 128
+        rlca
+        rlca
+        and     3
+        add     a, CAR_PAGE0
+        NREGA   56h
+        inc     a
+        NREGA   57h
+        ld      a, l
+        and     3Fh
+        ld      h, 0
+        ld      l, a
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl                  ; * 128
+        ld      de, 0C000h
+        add     hl, de
+        pop     bc
+        push    bc
+        ld      a, c
+        srl     a                       ; 256-byte pattern index
+        ld      bc, 303Bh
+        out     (c), a
+        pop     bc
+        ld      a, b                    ; B patterns = B / 2 blocks of 256 bytes
+        srl     a
+        ld      d, a
+        ld      bc, 005Bh               ; B = 0: 256 bytes per OTIR
+pu_blk:
+        otir
+        dec     d
+        jr      nz, pu_blk
+        ret
+
+; ints_back: interrupts on again, but only once the game is running (not at start-up,
+; where the OS calls may have left IFF2 set before our IM2 handler exists)
+ints_back:
+        ld      a, (game_on)
+        or      a
+        ret     z
+        ei
+        ret
+
+; car_slope: the arcade's slope test (OFerrari): y = road_y[1E8h] - road_y[1F0h];
+; 12h or more: slope 1, 13h or more: slope 2. New slope: upload its frames.
+car_slope:
+        ld      hl, (ROAD_Y+2*1E8h)
+        ld      de, (ROAD_Y+2*1F0h)
+        or      a
+        sbc     hl, de
+        ld      b, 0
+        ld      de, 12h
+        call    cmps
+        jr      c, csl_set
+        inc     b
+        ld      de, 13h
+        call    cmps
+        jr      c, csl_set
+        inc     b
+csl_set:
+        ld      a, (car_incl)
+        cp      b
+        ret     z
+        ld      a, b
+        call    car_upload
+        ld      a, (car_incl_up)
+        ld      (car_incl), a           ; the ISR switches once the patterns are in
         ret
 
 ; ---------------------------------------------------------------------------
@@ -405,7 +552,13 @@ ps_nofl:
 ps_sfl:
         ld      (ps_flip), a
         ; car frame info: CARINFO + level * 8: first, tw, th, h, x_off (word), pass, w
-        ld      a, (ps_level)
+        ld      a, (ps_level)       ; frame = level * 3 + slope
+        ld      l, a
+        add     a, a
+        add     a, l
+        ld      l, a
+        ld      a, (car_incl)
+        add     a, l
         add     a, a
         add     a, a
         add     a, a
@@ -536,7 +689,7 @@ ps_passenger:
         add     a, a
         ld      l, a
         ld      h, 0
-        ld      de, CARINFO+040h        ; first, tw, th, h
+        ld      de, CARINFO+050h        ; first, tw, th, h
         add     hl, de
         ld      a, (hl)
         ld      (ps_pat), a
@@ -867,11 +1020,6 @@ dh_fps:
         add     a, '0'
         ld      (ix+0), a
         ld      hl, hud_fps
-        ld      a, (interlace)
-        or      a
-        jr      z, dh_f2
-        ld      hl, hud_fpsi
-dh_f2:
         ld      de, hud_buf+2
         ld      bc, 8
         ldir
@@ -898,7 +1046,6 @@ hd_l:
 
 hud_kmh  DB      " KM/H", 0
 hud_fps  DB      " FPS   ", 0
-hud_fpsi DB      " FPS IL", 0
 hud_low  DB      "GEAR LOW ", 0
 hud_high DB      "GEAR HIGH", 0
 
@@ -1009,23 +1156,6 @@ update:
         xor     1
         ld      (gear), a
 up_ng:
-        ; interlaced road on / off on a new press of I (needs the blitter)
-        ld      a, (controls)
-        and     40h
-        ld      hl, il_old
-        ld      b, (hl)
-        ld      (hl), a
-        jr      z, up_ni
-        ld      a, b
-        or      a
-        jr      nz, up_ni
-        ld      a, (dma_ok)
-        or      a
-        jr      z, up_ni
-        ld      a, (interlace)
-        xor     1
-        ld      (interlace), a
-up_ni:
         ; next stage on a new press of N
         ld      a, (controls)
         and     20h
@@ -1123,11 +1253,8 @@ read_controls:
         bit     0, a
         jr      nz, $+4
         set     1, c
-        ld      a, 0DFh                 ; O P I
+        ld      a, 0DFh                 ; O P
         in      a, (0FEh)
-        bit     2, a
-        jr      nz, $+4
-        set     6, c
         bit     1, a
         jr      nz, $+4
         set     2, c

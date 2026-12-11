@@ -41,10 +41,14 @@ def sprites():
 
 m.keys[0xFB] = 1                     # accelerate
 run(8_000_000)
-info = page(93)
+info = page(94)
 npat = info[0x2F0]
-pats = page(91) + page(92)
-print("patterns loaded match NEXTRUN.DAT:", bytes(m.spr_pat[:npat * 128]) == pats[:npat * 128], f"({npat})")
+pats = page(91) + page(92) + page(93)
+incl = m.rd(syms["car_incl"])
+def src(p, n): return pats[p * 128:(p + n) * 128]
+p0 = info[0x150]                                   # first passenger pattern in the file
+want = b"".join(src(info[0x100 + (t * 3 + incl) * 8], 18) for t in range(3)) + src(p0, npat - p0)
+print("patterns loaded match NEXTRUN.DAT:", bytes(m.spr_pat[:len(want)]) == want, f"(slope {incl}, {npat} in the file)")
 pal_ok = all(m.spr_pal[k] == (info[k * 2] << 1 | (info[k * 2 + 1] & 1)) for k in range(96))
 print("sprite palettes match:", pal_ok)
 sp = sprites()

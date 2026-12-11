@@ -161,8 +161,6 @@ ld_halt:
 ; load_stage: the 3 pages of stage (stage) from NEXTRUN.DAT into pages 46-48
 ; (file offset 16 + (6 + stage * 3) * 8K). Interrupts off while the OS works.
 load_stage:
-        ld      a, i                    ; P/V = interrupts were on
-        push    af
         di
         ld      ix, fn_dat
         call    f_open_r
@@ -216,10 +214,7 @@ ls_close:
         ld      a, (fh)
         call    f_close
 ls_fail:
-        pop     af
-        ret     po
-        ei
-        ret
+        jp      ints_back
 
 ld_built    DB 0
 msg_a_only  DB 0

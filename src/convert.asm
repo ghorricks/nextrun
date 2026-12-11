@@ -13,7 +13,8 @@ PG_ROM0     EQU 72
 PG_ROAD     EQU 88
 PG_SPR      EQU 92
 PG_OUT      EQU 33
-DAT_PAGES   EQU 54
+DAT_PAGES   EQU 55
+PG_PATS     EQU 36                      ; car patterns built here (3 pages: 36-38)
 
 ; tables live in the input-buffer page (slot 7) while inflating
 lencode     EQU 0F000h                  ; 16 counts + 288 symbols (words)
@@ -312,7 +313,7 @@ sprite_ranges:
         ld      (spr_hi), hl
         ld      (spr_hi+2), hl
         ld      ix, frame_list
-        ld      b, 7
+        ld      b, 13
 sr_l:
         push    bc
         ld      l, (ix+0)
@@ -419,7 +420,8 @@ sf_used:
         scf
         ret
 
-frame_list  DW 9ECCh, 9EE4h, 9EFCh, 0A6ECh, 0A6F0h, 0A6F4h, 0A6F8h
+frame_list  DW 9ECCh, 9ED4h, 9EDCh, 9EE4h, 9EECh, 9EF4h, 9EFCh, 9F04h, 9F0Ch
+            DW 0A6ECh, 0A6F0h, 0A6F4h, 0A6F8h
 
 ; frame_hdr: DE:HL = frame address in ROM0 -> fr_h, fr_pitch, fr_word (24-bit)
 frame_hdr:
@@ -632,12 +634,16 @@ wd_st:
         ld      (wd_stage), a
         cp      15
         jr      nz, wd_st
-        ; car: patterns, (empty), info
+        ; car: 3 pattern pages, then the info page
         call    b_car
-        call    out_write
+        ld      a, PG_PATS
+        call    out_write_p
         ret     c
-        call    out_clear
-        call    out_write
+        ld      a, PG_PATS+1
+        call    out_write_p
+        ret     c
+        ld      a, PG_PATS+2
+        call    out_write_p
         ret     c
         call    out_clear
         ld      hl, car_info
@@ -661,10 +667,19 @@ out_clear:
         ldir
         ret
 
+; out_write_p: write page A instead of the output page
+out_write_p:
+        ld      (ow_pg+1), a
+        jr      ow_go
 ; out_write: write the output page, show progress
 out_write:
+        ld      a, PG_OUT
+        ld      (ow_pg+1), a
+ow_go:
         call    map_std
-        NREG    57h, PG_OUT
+ow_pg:
+        ld      a, PG_OUT
+        NREGA   57h
         ld      a, (dfh)
         ld      ix, 0E000h
         ld      bc, 2000h
@@ -1441,7 +1456,21 @@ PG_PIX      EQU 34                      ; 16K pixel buffer (row << 8 | x) in slo
 car_pals    DB 2, 3, 4, 5, 2Dh, 2Eh
 
 b_car:
-        call    out_clear
+        ld      b, 3                    ; clear the 3 pattern pages
+        ld      a, PG_PATS
+bk_clr:
+        push    bc
+        push    af
+        NREGA   57h
+        ld      hl, 0E000h
+        ld      de, 0E001h
+        ld      bc, 1FFFh
+        ld      (hl), 0
+        ldir
+        pop     af
+        pop     bc
+        inc     a
+        djnz    bk_clr
         ld      hl, car_info
         ld      de, car_info+1
         ld      bc, 02FFh
@@ -1470,22 +1499,15 @@ bk_pal:
         djnz    bk_pal
         xor     a
         ld      (pat_n), a
-        ; car: table entries 0, 3, 6
+        ; car: all 9 table entries (steering level * 3 + slope)
         ld      b, 0
 bk_car:
         push    bc
         ld      a, b
         add     a, a
         add     a, a
-        add     a, a                    ; lvl * 8
+        add     a, a                    ; k * 8
         ld      (bk_slot), a
-        ld      a, b
-        ld      e, a
-        add     a, a
-        add     a, e                    ; lvl * 3
-        add     a, a
-        add     a, a
-        add     a, a                    ; * 8
         ld      l, a
         ld      h, 0
         ld      de, 9ECCh
@@ -1527,7 +1549,7 @@ bk_car:
         pop     bc
         inc     b
         ld      a, b
-        cp      3
+        cp      9
         jr      nz, bk_car
         ; passengers
         ld      b, 0
@@ -1547,7 +1569,7 @@ bk_pass:
         ld      a, (bk_slot)
         ld      l, a
         ld      h, 0
-        ld      de, car_info+140h
+        ld      de, car_info+150h
         add     hl, de
         ld      a, (fr_first)
         ld      (hl), a
@@ -1729,14 +1751,6 @@ df_tiles:
         srl     a
         srl     a
         ld      (fr_th), a
-        NREG    57h, PG_OUT
-        ld      a, (pat_n)
-        ld      l, 0
-        srl     a
-        rr      l
-        add     a, 0E0h
-        ld      h, a                    ; output E000 + pat_n * 128
-        ld      (fr_out), hl
         xor     a
         ld      (fr_ty), a
 dt_ty:
@@ -1756,7 +1770,19 @@ dt_tx:
         add     a, a
         add     a, a
         ld      (fr_x0), a
-        ld      hl, (fr_out)
+        ld      a, (pat_n)              ; output: page 36 + n / 64, E000h + (n & 63) * 128
+        rlca
+        rlca
+        and     3
+        add     a, PG_PATS
+        NREGA   57h
+        ld      a, (pat_n)
+        and     3Fh
+        ld      l, 0
+        srl     a
+        rr      l
+        add     a, 0E0h
+        ld      h, a
         ld      b, 16
 dt_y:
         ld      a, (fr_x0)
@@ -1780,7 +1806,6 @@ dt_x:
         pop     bc
         inc     d
         djnz    dt_y
-        ld      (fr_out), hl
         ld      hl, pat_n
         inc     (hl)
         ld      a, (fr_tx)

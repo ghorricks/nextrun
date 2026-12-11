@@ -23,7 +23,6 @@ render:
         ld      a, (back_bank)
         add     a, a
         ld      (win_base), a
-        call    il_copy                 ; interlaced: last frame's road into this buffer
         call    dma_frame
         ld      a, 0FFh
         ld      (win_cur), a
@@ -79,14 +78,6 @@ rn_road:
         ld      b, 0
         add     hl, bc
         ld      (hl), 0
-        ld      a, (il_on)              ; interlaced: only this frame's field
-        or      a
-        jr      z, rn_draw
-        ld      a, (field)
-        xor     c
-        rra
-        jr      c, rn_next
-rn_draw:
         call    road_line
 rn_next:
         ld      hl, ry
@@ -638,126 +629,6 @@ ed_row:
         ex      de, hl
         ld      (seg_x0), de
         jp      em_end
-
-; il_copy: when interlacing, flip the field and copy rows (first road line + 16)..239 of
-; every column from the shown buffer into the back buffer in one 2D blitter transfer;
-; the back buffer's sky state for those lines is cleared (they now hold copied pixels)
-il_copy:
-        xor     a
-        ld      (il_on), a
-        ld      a, (interlace)
-        or      a
-        ret     z
-        ld      a, (field)
-        xor     1
-        ld      (field), a
-        ; first road line
-        ld      hl, LINE_SEL
-        ld      b, 0
-ic_find:
-        ld      a, (hl)
-        inc     hl
-        and     (hl)
-        inc     hl
-        inc     a
-        jr      nz, ic_found
-        inc     b
-        ld      a, b
-        cp      224
-        jr      c, ic_find
-        ret                             ; all sky: draw normally
-ic_found:
-        ld      a, b
-        ld      (ic_first), a
-        ld      a, 1
-        ld      (il_on), a
-        ; sky state of the copied lines: unknown
-        ld      hl, (lstate)
-        ld      e, b
-        ld      d, 0
-        add     hl, de
-        ld      a, 224
-        sub     b
-        ld      b, a
-ic_clr:
-        ld      (hl), 0
-        inc     hl
-        djnz    ic_clr
-        ; source: the shown buffer (the other bank)
-        ld      a, (back_bank)
-        cp      L2_BANK_A
-        ld      a, L2_BANK_B
-        jr      z, ic_src
-        ld      a, L2_BANK_A
-ic_src:
-        call    l2_phys                 ; HL = (40000h + bank * 4000h) >> 8
-        ld      (ic_a), hl
-        ld      a, (back_bank)
-        call    l2_phys
-        ld      (ic_b), hl
-        ld      a, (ic_first)
-        add     a, 16
-        ld      (ic_row), a             ; first screen row
-        ld      b, a
-        ld      a, 240
-        sub     b
-        ld      (ic_len), a             ; bytes per column
-        ld      hl, ic_seq1
-        ld      bc, ic_seq1_len * 256 + 6Bh
-        otir
-        ld      a, (ic_a+1)             ; port A bits 23:16
-        out     (6Bh), a
-        ld      a, 0DBh
-        out     (6Bh), a
-        ld      a, (ic_b+1)             ; port B bits 23:16
-        out     (6Bh), a
-        ld      a, 0E3h                 ; row length (bytes per column)
-        out     (6Bh), a
-        ld      a, (ic_len)
-        out     (6Bh), a
-        xor     a
-        out     (6Bh), a
-        ld      hl, ic_seq2
-        ld      bc, ic_seq2_len * 256 + 6Bh
-        otir
-        ld      a, (ic_row)             ; WR0: A -> B, port A address
-        out     (6Bh), a
-        ld      a, (ic_a)
-        out     (6Bh), a
-        ld      a, 14h                  ; WR1, WR2: memory, incrementing
-        out     (6Bh), a
-        ld      a, 10h
-        out     (6Bh), a
-        ld      a, 0ADh                 ; WR4: continuous, port B address
-        out     (6Bh), a
-        ld      a, (ic_row)
-        out     (6Bh), a
-        ld      a, (ic_b)
-        out     (6Bh), a
-        ld      hl, ic_seq3
-        ld      bc, ic_seq3_len * 256 + 6Bh
-        otir
-        ret
-ic_seq1:
-        DB      83h, 0C3h               ; stop, reset
-        DB      0DFh, 03h               ; physical, 2D (copy)
-        DB      0D7h                    ; port A bits 23:16 follow
-ic_seq1_len EQU $ - ic_seq1
-ic_seq2:
-        DB      0E7h, 40h, 01h          ; 320 columns
-        DB      0EBh, 0, 1              ; strides 256
-        DB      0EFh, 0, 1
-        DB      1Dh                     ; WR0 with port A address follows
-ic_seq2_len EQU $ - ic_seq2
-ic_seq3:
-        DB      82h, 0CFh, 87h          ; stop at end, load, go
-ic_seq3_len EQU $ - ic_seq3
-ic_a    DW      0
-ic_b    DW      0
-ic_row  DB      0
-ic_len  DB      0
-ic_first DB     0
-il_on   DB      0
 
 ; l2_phys: HL = (40000h + A * 4000h) >> 8 for Layer 2 bank A
 l2_phys:
