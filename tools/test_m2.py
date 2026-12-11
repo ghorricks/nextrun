@@ -183,7 +183,13 @@ while frames_checked < FRAMES and budget < 400_000_000:
         rdiff = [i for i in diff if i // 320 in road_rows]
         if IL and frames_checked % 2 == 0:
             rdiff = []                       # first frame of a pair: half the lines are older
-        print(f"   render: {len(rdiff)} road pixels differ")
+        sky_rows = {y + 16 for y in range(224) if rd.lines.get(y) is None}
+        sdiff = [i for i in diff if i // 320 in sky_rows]
+        print(f"   render: {len(rdiff)} road pixels differ, {len(sdiff)} sky pixels differ")
+        if sdiff:
+            i = sdiff[0]
+            print(f"   first sky diff at x={i % 320} y={i // 320}: z80 {z[i]} py {ref[i]}")
+            problems += 1
         if rdiff:
             i = rdiff[0]
             print(f"   first at x={i % 320} y={i // 320}: z80 {z[i]} py {ref[i]}")

@@ -36,6 +36,7 @@ ON_ROAD     EQU 230
 
 ; work RAM tables
 ROAD_Y      EQU 4000h          ; 512 words (ULA screen memory: the ULA is off; keeps 5B00-5CFF free for NextZXOS)
+SKYCOL      EQU 5D00h          ; 224 bytes: sky colour of each line above the horizon
 IMGOFF      EQU 4400h          ; 256 words: offset of each road line's image within a variant block
 ROAD_X      EQU 6000h          ; 512 words
 LINE_SEL    EQU 6400h          ; 224 words
@@ -1541,6 +1542,7 @@ or_yes:
         INCLUDE "inflate.asm"
         INCLUDE "convert.asm"
         INCLUDE "merge.asm"
+        INCLUDE "images.asm"
 
 code_end:
         IF      code_end > 0BF00h
@@ -1568,7 +1570,6 @@ GAME_STORE  EQU 0D000h
 game_lo:
         INCLUDE "road.asm"
         INCLUDE "render.asm"
-        INCLUDE "images.asm"
 game_hi:
         IF      game_hi > 5B00h
         .ERROR  game code too large for 4600h-5AFFh

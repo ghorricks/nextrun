@@ -552,9 +552,22 @@ class ArcadeRoad:
         lines = {223: sel}
         scan = 254
         y = 223
+        self.sky = {}
         while True:
             sel -= 1
             if sel <= 0:
+                # sky above the road (CannonBall do_road_data, "fill horizon"): colour
+                # 255 - src_next - scanline, +1 every 2 lines going up; above 3Fh the
+                # arcade's background shows (kept here as colour 3Fh)
+                d7 = 255 - nxt - scan
+                if d7 < 0:
+                    d7 = 0
+                k = 0
+                yy = scan - 32
+                while yy >= 0:
+                    self.sky[yy] = min(d7 + k // 2, 0x3F)
+                    k += 1
+                    yy -= 1
                 break
             src -= 1
             nxt = ry[src] >> 4

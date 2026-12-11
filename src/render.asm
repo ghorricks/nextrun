@@ -57,13 +57,16 @@ rn_line:
         ld      e, a
         ld      d, 0
         add     hl, de
-        ld      a, (hl)
-        cp      1
-        jr      z, rn_next
-        ld      (hl), 1
-        ld      hl, SKYIDX
+        push    hl                      ; sky: colour from the horizon (SKYCOL)
+        ld      hl, SKYCOL
         add     hl, de
         ld      a, (hl)
+        or      80h                     ; line state: 80h + sky colour
+        pop     hl
+        cp      (hl)
+        jr      z, rn_next              ; already this colour in this buffer
+        ld      (hl), a
+        and     3Fh
         add     a, 64
         ld      hl, 0
         ld      (seg_x0), hl

@@ -97,7 +97,7 @@ def render_indices(rd, runs_page):
         sel = rd.lines.get(y)
         row = y + TOP
         if sel is None:
-            v = 64 + SKYIDX[y]
+            v = 64 + getattr(rd, "sky", {}).get(y, 0x3F)
             for x in range(320):
                 img[row * 320 + x] = v
             continue

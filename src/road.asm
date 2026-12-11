@@ -1672,6 +1672,65 @@ rd_skip:
         ld      a, b
         or      c
         jr      nz, rd_loop
+        ; ------------------------------------------------------------------
+        ; sky above the road (CannonBall do_road_data, "fill horizon"): colour
+        ; d7 = 255 - (road_y[1] >> 4) - scanline, +1 every 2 lines going up, held
+        ; at 3Fh (where the arcade's background layer shows). SKYCOL[y], y = line.
+        ld      hl, (ROAD_Y+2)
+        sra     h
+        rr      l
+        sra     h
+        rr      l
+        sra     h
+        rr      l
+        sra     h
+        rr      l                       ; src_next
+        ex      de, hl
+        ld      hl, 255
+        or      a
+        sbc     hl, de
+        ld      a, (rd_scan)
+        ld      e, a
+        ld      d, 0
+        or      a
+        sbc     hl, de                  ; d7
+        bit     7, h
+        jr      z, sk_pos
+        ld      hl, 0
+sk_pos:
+        ld      a, h
+        or      a
+        jr      nz, sk_top
+        ld      a, l
+        cp      40h
+        jr      c, sk_go
+sk_top:
+        ld      a, 3Fh
+sk_go:
+        ld      c, a                    ; colour
+        ld      a, (rd_scan)
+        sub     32                      ; first sky line y = scanline - 32
+        ret     c
+        ld      e, a
+        ld      d, 0
+        ld      hl, SKYCOL
+        add     hl, de
+        inc     a
+        ld      b, a                    ; lines y .. 0
+        ld      e, 0                    ; k & 1
+sk_line:
+        ld      (hl), c
+        dec     hl
+        ld      a, e
+        xor     1
+        ld      e, a
+        jr      nz, sk_nx               ; +1 every 2 lines
+        ld      a, c
+        cp      3Fh
+        jr      nc, sk_nx
+        inc     c
+sk_nx:
+        djnz    sk_line
         ret
 rd_done:
         pop     hl
