@@ -119,7 +119,8 @@ tick_acc        DB 0
 fps_cnt         DB 0                    ; frames drawn since the last FPS update
 fps_disp        DB 0                    ; frames drawn in the last second
 fps_mark        DB 0                    ; vblank count at the last FPS update
-vb_rate         DB 50                   ; vblanks per second
+vb_rate         DB 50
+dma_ok          DB 0                    ; 1 = core 3.03+ blitter (zxnDDMA) is used                   ; vblanks per second
 tick_mul        DB 3                    ; set from NextReg 05h (50/60Hz) at start
 tick_div        DB 5
 controls        DB 0
@@ -201,6 +202,18 @@ hz50:
         ld      (fps_cnt), a
         ld      (fps_disp), a
         ld      (fps_mark), a
+        ; blitter: core 3.03 or later (NextReg 01h = major << 4 | minor)
+        ld      bc, 243Bh
+        ld      a, 01h
+        out     (c), a
+        inc     b
+        in      a, (c)
+        cp      33h
+        ld      a, 0
+        jr      c, no_dma
+        inc     a
+no_dma:
+        ld      (dma_ok), a
         call    clear_layer2
         call    draw_build
         call    check_update            ; online: offer a newer engine build

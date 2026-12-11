@@ -23,6 +23,7 @@ render:
         ld      a, (back_bank)
         add     a, a
         ld      (win_base), a
+        call    dma_frame
         ld      a, 0FFh
         ld      (win_cur), a
         ld      hl, LSTATE_A
@@ -393,7 +394,7 @@ emit:
         ld      de, (seg_x0)
         or      a
         sbc     hl, de                  ; count
-        jr      z, em_no
+        jp      z, em_no
         jp      m, em_no
         ld      b, h
         ld      c, l
@@ -412,6 +413,15 @@ em_clamp:
         sbc     hl, de
         ld      b, h
         ld      c, l
+        ld      a, (dma_ok)                 ; long runs go to the blitter
+        or      a
+        jr      z, em_go
+        ld      a, b
+        or      a
+        jp      nz, em_dma
+        ld      a, c
+        cp      DMA_MIN
+        jp      nc, em_dma
 em_go:                                  ; DE = x, BC = count >= 1
         ld      a, e
         rlca
@@ -479,6 +489,7 @@ em_c2:
         ld      a, 0
 em_j2:
         call    cf_end
+em_end:
         ld      a, d                    ; exactly 320 = 0140h ?
         dec     a
         jr      nz, em_no
@@ -504,7 +515,78 @@ em_row:
         add     a, 16
         ld      (em_r1+1), a
         ld      (em_r2+1), a
+        ld      (ed_row+1), a
         ret
+
+; em_dma: fill BC pixels from x = DE with the zxnDDMA (2D fill, one byte a row, port B
+; stride 256, physical address of the back buffer + x * 256 + row)
+DMA_MIN     EQU 24
+em_dma:
+        ld      hl, (dma_base)
+        add     hl, de                  ; H = address bits 23:16, L = bits 15:8
+        ld      a, 0E7h                 ; rows = count
+        out     (6Bh), a
+        ld      a, c
+        out     (6Bh), a
+        ld      a, b
+        out     (6Bh), a
+        ld      a, 0F7h                 ; fill value
+        out     (6Bh), a
+        ld      a, (em_c1+1)
+        out     (6Bh), a
+        ld      a, 0DBh                 ; port B bits 23:16
+        out     (6Bh), a
+        ld      a, h
+        out     (6Bh), a
+        ld      a, 0ADh                 ; WR4: continuous, port B address
+        out     (6Bh), a
+ed_row:
+        ld      a, 0
+        out     (6Bh), a
+        ld      a, l
+        out     (6Bh), a
+        ld      a, 0CFh                 ; load
+        out     (6Bh), a
+        ld      a, 87h                  ; go (the CPU waits until it is done)
+        out     (6Bh), a
+        ex      de, hl
+        add     hl, bc
+        ex      de, hl
+        ld      (seg_x0), de
+        jp      em_end
+
+; dma_frame: DMA ready for 2D fills into this frame's back buffer
+dma_frame:
+        ld      a, (dma_ok)
+        or      a
+        ret     z
+        ld      a, (back_bank)          ; (40000h + bank * 4000h) >> 8
+        ld      l, a
+        ld      h, 0
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl                  ; bank * 40h
+        ld      de, 0400h
+        add     hl, de
+        ld      (dma_base), hl
+        ld      hl, dma_setup
+        ld      b, dma_setup_len
+        ld      c, 6Bh
+        otir
+        ret
+dma_setup:
+        DB      83h, 0C3h               ; stop, reset
+        DB      05h                     ; WR0: A -> B
+        DB      14h, 10h                ; WR1, WR2: memory, incrementing
+        DB      82h                     ; WR5: stop at the end
+        DB      0DFh, 0Bh               ; physical, 2D, fill
+        DB      0E3h, 1, 0              ; row length 1
+        DB      0EFh, 0, 1              ; port B stride 256 (next column)
+dma_setup_len EQU $ - dma_setup
+dma_base    DW 0
 
 ; ---------------------------------------------------------------------------
 ; rl_merge: both roads overlap on this line - per-run merge with road priority

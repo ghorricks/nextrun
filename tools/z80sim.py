@@ -14,7 +14,11 @@ class Next:
         self.slots = [0xFF, 0xFF, 10, 11, 4, 5, 0, 1]     # 8K pages; 0xFF = ROM
         self.rom = bytearray(0x4000)
         self.nr = [0] * 256
+        self.nr[0x01] = 0x33                              # core 3.03 (zxnDDMA present)
         self.nr_sel = 0
+        self.dma = {"pend": None, "need": 0, "buf": [], "flags": 0, "rows": 1, "rowlen": 1,
+                    "strb": 1, "fill": 0, "ext_b": 0, "b": 0, "dir_ab": True}
+        self.dma_bytes = 0                               # bytes moved (for timing estimates)
         self.l2_pal = [0] * 256
         self.spr_pal = [0] * 256
         self.pal_idx = 0
@@ -47,6 +51,54 @@ class Next:
         self.ram[s * 0x2000 + (a & 0x1FFF)] = v & 0xFF
 
     # --- nextregs
+    # --- zxnDMA / zxnDDMA: only what Next-Run uses (2D fill, physical port B address)
+    DMA_FOLLOW = {0xDF: 1, 0xE3: 2, 0xE7: 2, 0xEB: 2, 0xEF: 2, 0xF3: 1, 0xF7: 1, 0xD7: 1,
+                  0xDB: 1, 0xAD: 2}
+
+    def dma_write(self, v):
+        d = self.dma
+        if d["pend"] is not None:
+            d["buf"].append(v)
+            if len(d["buf"]) < d["need"]:
+                return
+            c, b = d["pend"], d["buf"]
+            d["pend"] = None
+            w = b[0] | (b[1] << 8) if len(b) > 1 else b[0]
+            if c == 0xDF:
+                if w & 0x10:
+                    raise NotImplementedError("DMA X,Y mode")
+                d["flags"] = w
+            elif c == 0xE3: d["rowlen"] = w
+            elif c == 0xE7: d["rows"] = w
+            elif c == 0xEF: d["strb"] = w
+            elif c == 0xF7: d["fill"] = w
+            elif c == 0xDB: d["ext_b"] = w
+            elif c == 0xAD: d["b"] = w
+            return
+        if v in self.DMA_FOLLOW:
+            d["pend"], d["need"], d["buf"] = v, self.DMA_FOLLOW[v], []
+        elif v == 0xC3:
+            d.update(flags=0, rows=1, rowlen=1, strb=1, fill=0, ext_b=0)
+        elif v == 0x05:
+            d["dir_ab"] = True
+        elif v in (0x83, 0xCF, 0x14, 0x10, 0x82):
+            pass
+        elif v == 0x87:
+            f = d["flags"]
+            if f != 0x0B:
+                raise NotImplementedError(f"DMA flags {f:02X}")
+            start = (d["ext_b"] << 16) | d["b"]
+            for r in range(max(1, d["rows"])):
+                a = start + r * d["strb"]
+                for k in range(max(1, d["rowlen"])):
+                    p = a + k - 0x40000
+                    if not 9 * 0x4000 <= p < 19 * 0x4000:     # Layer 2 banks 9-18 only
+                        raise RuntimeError(f"DMA write outside Layer 2: {a + k:06X}")
+                    self.ram[p] = d["fill"]
+                    self.dma_bytes += 1
+        else:
+            raise NotImplementedError(f"DMA byte {v:02X}")
+
     def nextreg(self, r, v):
         self.nr[r] = v
         if 0x50 <= r <= 0x57:
@@ -85,6 +137,8 @@ class Next:
             self.nextreg(self.nr_sel, v)
         elif port == 0x123B:
             self.port123b = v
+        elif port & 0xFF == 0x6B:
+            self.dma_write(v)
         elif port == 0x303B:
             self.spr_pat_idx = (v & 0x3F) * 256
             self.spr_attr_idx = (v & 0x7F) * 5
@@ -606,6 +660,16 @@ class Z80:
                 if self.bc() == 0:
                     break
             self.f &= 0xC1
+            return
+        if op == 0xB3:            # OTIR
+            while True:
+                v = self.m.rd(self.hl())
+                self.b = (self.b - 1) & 0xFF
+                self.m.out(self.bc(), v)
+                self.set_hl(self.hl() + 1)
+                if self.b == 0:
+                    break
+            self.f = (self.f & 0x01) | 0x42
             return
         raise NotImplementedError(f"ED {op:02X} at {self.pc - 2:04X}")
 

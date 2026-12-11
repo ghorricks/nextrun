@@ -39,6 +39,8 @@ def cost(m, pc):
     return T[op]
 
 
+import os
+DMA_T = int(os.environ.get("DMA_T", "3"))       # fill mode: 3 T a byte at the default timing
 m = z80sim.Next()
 cpu = z80sim.Z80(m)
 z80sim.load_nex(m, cpu, sys.argv[1])
@@ -68,7 +70,12 @@ while len(frames) < int(sys.argv[3]):
         t_frame += c
         i = bisect.bisect_right(labs, pc) - 1
         per[syms[labs[i]]] += c
+    db = m.dma_bytes
     cpu.step()
+    if m.dma_bytes != db and started:
+        t = (m.dma_bytes - db) * DMA_T
+        t_frame += t
+        per["(blitter)"] += t
     cpu.count += 1
     if cpu.count % z80sim.IRQ_EVERY == 0:
         cpu.irq()
