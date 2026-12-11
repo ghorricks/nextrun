@@ -19,7 +19,13 @@ converter on your PC reads the ROMs and writes the .nex.
 - **Full screen:** Layer 2 at 320×256. The arcade's 320×224 picture is shown 1:1 horizontally,
   centred, with a 16-line letterbox above and below.
 - **All 15 stages** in pyramid order, with each stage's road, kerb, sand and sky colours.
-- The player car is shown as hardware sprites (an original design, not the arcade car).
+- **The arcade car and passengers:** decoded from your own sprite ROMs by the converter.
+  - **Steering:** the three steering frames, mirrored for left turns.
+  - **Passengers:** placed at the arcade's offsets, with their hair frames.
+  - **Wheels and brakes:** the wheels spin using the arcade's two-palette trick, and the
+    brake lights come on when you brake.
+  - Shown as Next hardware sprites. Neither the engine nor this repo contains any of these
+    graphics.
 
 Not yet: horizon backgrounds, roadside scenery, traffic, the timer, route forks,
 sound, and full arcade car handling (gears, skids).
@@ -54,7 +60,8 @@ Speed is shown top left, the build number top centre, and the gear top right.
 3. Copy `NEXTRUN.DAT` into the same folder as `NEXTRUN.NEX`, then open `NEXTRUN.NEX` from the
    Browser. It needs a Next with at least 768K.
 
-NEXTRUN.DAT is made from your ROMs, so keep it for your own use and never commit it here.
+NEXTRUN.DAT is made from your ROMs: tracks, colours, road graphics and the car. Keep it for
+your own use and never commit it here. The current data format is 2.
 If the engine says the data is for another build, rerun the converter.
 
 ## Online updates

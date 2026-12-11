@@ -10,8 +10,9 @@ import struct
 import romdata
 
 PAGE = 0x2000
-DATA_FMT = 1                          # NEXTRUN.DAT format; the engine refuses other versions
-DATA_FIRST, DATA_LAST = 40, 90
+DATA_FMT = 2                          # NEXTRUN.DAT format; the engine refuses other versions
+DATA_FIRST, DATA_LAST = 40, 93
+CAR_PAGE0, CAR_INFO_PAGE = 91, 93
 HEIGHT_PAGE, COLOUR_PAGE, RUNS_PAGE, STAGE_PAGE0 = 40, 42, 44, 46
 HM_LO, HM_HI = 0x258E, 0x4530
 HM_WIN = 0xC000
@@ -125,6 +126,9 @@ def all_pages(rom_path):
         pages[COLOUR_PAGE + k] = p
     for k, p in enumerate(runs_pages(romdata.load_road_rom(rom_path))):
         pages[RUNS_PAGE + k] = p
+    import sprites
+    pats, info, _ = sprites.car_pages(rom_path, rom0)
+    pages[CAR_PAGE0], pages[CAR_PAGE0 + 1], pages[CAR_INFO_PAGE] = pats[0], pats[1], info
     levels = []
     for i in range(15):
         ps, lvl = stage_pages(rom0, rom1, i)

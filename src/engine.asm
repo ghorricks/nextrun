@@ -44,6 +44,9 @@ LSTATE_B    EQU 6900h          ; 224 bytes
 ROAD_UNK    EQU 6A00h          ; 64 words
 WHLIST      EQU 6A80h          ; 32 x 8 bytes
 CURV        EQU 6B80h          ; 079Ch+320 bytes
+CARINFO     EQU 7500h          ; car / passenger sprite info from NEXTRUN.DAT (512 bytes)
+CAR_PAGE0   EQU 91             ; sprite patterns (2 pages)
+CAR_INFO_PG EQU 93
 
 ; stage info page offsets (tools/pack.py)
 I_PAL       EQU 010h
@@ -115,6 +118,11 @@ space_old       DB 0
 steer_dir       DB 0
 sprite_dirty    DB 0
 gear            DB 0                    ; 0 low, 1 high
+steer_adj       DB 0                    ; -127..127, ramps while steering
+wheel_cnt       DB 0
+wheel_pal       DB 0
+hair_cnt        DB 0
+hair            DB 0
 gear_old        DB 0
 hud_buf         DS 12
 
@@ -158,7 +166,7 @@ start:
         call    draw_build
         call    check_update            ; online: offer a newer engine build
         call    load_data               ; NEXTRUN.DAT (made from the user's ROMs) into pages 40+
-        call    load_sprites
+        call    load_car                ; car and passenger sprites from NEXTRUN.DAT
         ; IM2
         ld      hl, 0BE00h
         ld      de, 0BE01h
@@ -197,9 +205,9 @@ isr:
         xor     a
         ld      (flip_req), a
 isr_nf:
-        ld      a, (sprite_dirty)
-        or      a
-        call    nz, put_sprites
+        push    ix
+        call    put_sprites
+        pop     ix
         pop     hl
         pop     de
         pop     bc
@@ -243,86 +251,384 @@ cl_page:
         NREG    50h, 0FFh
         ret
 
-load_sprites:
-        NREG    43h, 20h
+; load_car: sprite palettes 0-5 and patterns from NEXTRUN.DAT pages, info to CARINFO
+load_car:
+        NREG    57h, CAR_INFO_PG
+        NREG    43h, 20h                ; sprite palette, first
         NREG    40h, 0
-        ld      hl, CARPAL
-        ld      b, 32
-ls_pal:
+        ld      hl, 0E000h
+        ld      b, 6*32
+lc_pal:
         ld      a, (hl)
         NREGA   44h
         inc     hl
-        djnz    ls_pal
+        djnz    lc_pal
+        ld      hl, 0E100h
+        ld      de, CARINFO
+        ld      bc, 0200h
+        ldir
+        NREG    56h, CAR_PAGE0
+        NREG    57h, CAR_PAGE0+1
         ld      bc, 303Bh
         xor     a
         out     (c), a
-        ld      hl, CARPAT
-        ld      de, CARPAT_LEN
+        ld      a, (CARINFO+0F0h)       ; pattern count
+        ld      d, a
+        ld      e, 0
+        srl     d
+        rr      e                       ; count * 128 bytes
+        ld      hl, 0C000h
         ld      bc, 5Bh
-ls_pat:
+lc_pat:
         ld      a, (hl)
         out     (c), a
         inc     hl
         dec     de
         ld      a, d
         or      e
-        jr      nz, ls_pat
-        ld      a, 1
-        ld      (sprite_dirty), a
+        jr      nz, lc_pat
         ret
 
-; car: 4 x 3 sprites of 16x16, top-left at (128, 196) in 320x256 coordinates
+; ---------------------------------------------------------------------------
+; put_sprites (interrupt): the car (3 steering frames, mirrored for left turns,
+; palette 0-3 = wheel frame + brake lights) and the two passengers on top.
+; Arcade placement: car bottom on line 221, centred on x + frame offset.
 put_sprites:
-        xor     a
-        ld      (sprite_dirty), a
         ld      bc, 303Bh
-        out     (c), a
-        ld      a, (steer_dir)
-        ld      e, a
-        add     a, a
-        add     a, e
-        add     a, a
-        add     a, a
-        ld      e, a                    ; first pattern = frame * 12
-        ld      c, 57h
-        ld      d, 0
-ps_loop:
-        ld      a, d
-        and     3
-        add     a, a
-        add     a, a
-        add     a, a
-        add     a, a
-        add     a, 128
-        out     (c), a                  ; X low
-        ld      a, d
-        srl     a
-        srl     a
-        add     a, a
-        add     a, a
-        add     a, a
-        add     a, a
-        add     a, 196
-        out     (c), a                  ; Y low
         xor     a
-        out     (c), a                  ; X8 = 0
+        out     (c), a                  ; sprite 0
+        ld      (ps_n), a
+        ; steering level and mirror (as OFerrari::setup_ferrari_sprite)
+        ld      a, (steer_adj)
+        ld      e, a
+        ld      d, 0                    ; D = level, flip in bit 7 of E
+        ld      hl, (speed)
+        ld      bc, 14h
+        or      a
+        sbc     hl, bc
+        jr      c, ps_lvl               ; too slow: straight frame
         ld      a, e
-        add     a, d
-        ld      h, a
+        sra     a
+        sra     a                       ; d4 >> 2
+        bit     7, a
+        jr      z, ps_abs
+        neg
+ps_abs:
+        cp      12h
+        jr      c, ps_lvl
+        inc     d
+        cp      1Eh
+        jr      c, ps_lvl
+        inc     d
+ps_lvl:
+        ld      a, d
+        ld      (ps_level), a
+        ld      a, (speed+1)
+        or      a
+        jr      nz, ps_fl
+        ld      a, (speed)
+        cp      14h
+        jr      c, ps_nofl
+ps_fl:
+        ld      a, e
+        and     80h
+        jr      ps_sfl
+ps_nofl:
+        xor     a
+ps_sfl:
+        ld      (ps_flip), a
+        ; car frame info: CARINFO + level * 8: first, tw, th, h, x_off (word), pass, w
+        ld      a, (ps_level)
+        add     a, a
+        add     a, a
+        add     a, a
+        ld      l, a
+        ld      h, CARINFO/256
+        ld      a, (hl)
+        ld      (ps_first), a
+        inc     hl
+        ld      a, (hl)
+        ld      (ps_tw), a
+        inc     hl
+        ld      a, (hl)
+        ld      (ps_th), a
+        inc     hl
+        ld      a, (hl)
+        ld      (ps_h), a
+        inc     hl
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)                 ; x_off
+        inc     hl
+        ld      a, (hl)
+        ld      (ps_pass), a
+        inc     hl
+        ld      a, (hl)
+        ld      (ps_w), a
+        ld      a, (ps_flip)
+        or      a
+        jr      z, ps_xo
+        ex      de, hl
+        call    neg_hl
+        ex      de, hl
+ps_xo:
+        ld      (ps_carx), de           ; centre offset from 160
+        ; palette: wheel frame (0/1) + brake (2)
+        ld      a, (wheel_pal)
+        and     1
+        ld      b, a
+        ld      a, (controls)
+        and     2
+        add     a, b
+        ld      (ps_pal), a
+        ; draw the car
+        ld      hl, 160
+        add     hl, de
+        ld      a, (ps_w)
         srl     a
-        or      0C0h
+        ld      e, a
+        ld      d, 0
+        or      a
+        sbc     hl, de                  ; left edge
+        ld      a, (ps_flip)
+        or      a
+        jr      z, ps_cl
+        ; mirrored: the padding moves to the left side
+        ld      a, (ps_tw)
+        add     a, a
+        add     a, a
+        add     a, a
+        add     a, a
+        ld      e, a
+        ld      a, (ps_w)
+        ld      b, a
+        ld      a, e
+        sub     b
+        ld      e, a
+        ld      d, 0
+        or      a
+        sbc     hl, de
+ps_cl:
+        ld      (ps_x0), hl
+        ld      a, (ps_h)
+        ld      b, a
+        ld      a, 16+221
+        sub     b
+        ld      (ps_y0), a
+        ld      a, (ps_first)
+        ld      (ps_pat), a
+        call    ps_object
+        ; passengers: offsets from the arcade tables, frame = pass * 8 (+4 when moving and not mirrored)
+        ld      a, (ps_pass)
+        add     a, a                    ; *8 bytes / 4 bytes per entry = *2 entries
+        ld      b, a
+        ld      a, (ps_flip)
+        or      a
+        jr      nz, ps_pf
+        ld      hl, (speed)
+        ld      de, 14h
+        or      a
+        sbc     hl, de
+        jr      c, ps_pf
+        inc     b
+ps_pf:
+        ld      a, b
+        ld      (ps_pent), a
+        ld      a, (hair)
+        and     1
+        add     a, a                    ; frames 0/2 male, 1/3 female
+        ld      (ps_hf), a
+        ld      ix, CARINFO+080h        ; passenger 1 offsets
+        ld      c, 0
+        call    ps_passenger
+        ld      ix, CARINFO+080h+96     ; passenger 2 offsets
+        ld      c, 1
+        call    ps_passenger
+        ; hide the rest
+        ld      bc, 57h
+        ld      a, (ps_n)
+        ld      d, a
+ps_hide:
+        ld      a, d
+        cp      40
+        ret     nc
+        xor     a
         out     (c), a
+        out     (c), a
+        out     (c), a
+        out     (c), a                  ; not visible
+        out     (c), a
+        inc     d
+        jr      ps_hide
+
+; passenger C (0 male, 1 female), offset table at IX
+ps_passenger:
+        ld      a, (ps_hf)
+        add     a, c                    ; frame index 0..3
+        add     a, a
+        add     a, a
+        ld      l, a
+        ld      h, 0
+        ld      de, CARINFO+040h        ; first, tw, th, h
+        add     hl, de
+        ld      a, (hl)
+        ld      (ps_pat), a
+        inc     hl
+        ld      a, (hl)
+        ld      (ps_tw), a
+        inc     hl
+        ld      a, (hl)
+        ld      (ps_th), a
+        inc     hl
+        ld      a, (hl)
+        ld      (ps_h), a
+        ld      a, (ps_pent)
+        add     a, a
+        add     a, a
+        ld      e, a
+        ld      d, 0
+        add     ix, de
+        ld      l, (ix+0)
+        ld      h, (ix+1)               ; x offset
+        ld      de, (ps_carx)
+        add     hl, de
+        ld      de, 160
+        add     hl, de
+        ld      a, (ps_tw)
+        add     a, a
+        add     a, a
+        add     a, a                    ; tw * 16 / 2
+        ld      e, a
+        ld      d, 0
+        or      a
+        sbc     hl, de
+        ld      (ps_x0), hl
+        ld      a, (ix+2)               ; y offset (small, negative)
+        add     a, 16+221
+        ld      b, a
+        ld      a, (ps_h)
+        ld      e, a
+        ld      a, b
+        sub     e
+        ld      (ps_y0), a
+        ld      a, 4
+        add     a, c
+        ld      (ps_pal), a
+        xor     a
+        ld      (ps_flip), a
+        jp      ps_object
+
+; ps_object: tw x th tiles from pattern ps_pat at (ps_x0, ps_y0), palette ps_pal, mirror ps_flip
+ps_object:
+        ld      a, (ps_th)
+        ld      b, a
+        xor     a
+        ld      (ps_ty), a
+po_row:
+        push    bc
+        ld      a, (ps_tw)
+        ld      b, a
+        xor     a
+        ld      (ps_tx), a
+po_col:
+        push    bc
+        ; screen column of this tile (mirrored: from the right)
+        ld      a, (ps_flip)
+        or      a
+        ld      a, (ps_tx)
+        jr      z, po_nm
+        ld      c, a
+        ld      a, (ps_tw)
+        dec     a
+        sub     c
+po_nm:
+        add     a, a
+        add     a, a
+        add     a, a
+        add     a, a
+        ld      e, a
+        ld      d, 0
+        ld      hl, (ps_x0)
+        add     hl, de                  ; x
+        ld      bc, 57h
+        out     (c), l                  ; X low
+        ld      a, (ps_ty)
+        add     a, a
+        add     a, a
+        add     a, a
+        add     a, a
+        ld      e, a
+        ld      a, (ps_y0)
+        add     a, e
+        out     (c), a                  ; Y low
+        ld      a, (ps_pal)
+        add     a, a
+        add     a, a
+        add     a, a
+        add     a, a
+        ld      e, a
+        ld      a, (ps_flip)
+        or      a
+        jr      z, po_nx
+        set     3, e                    ; X mirror
+po_nx:
         ld      a, h
+        and     1
+        or      e
+        out     (c), a                  ; palette, mirror, X8
+        ; pattern = ps_pat + ty * tw + tx
+        ld      a, (ps_ty)
+        ld      e, a
+        ld      a, (ps_tw)
+        ld      d, a
+        MULDE
+        ld      a, (ps_pat)
+        add     a, e
+        ld      e, a
+        ld      a, (ps_tx)
+        add     a, e                    ; 4-bit pattern number
+        ld      e, a
+        srl     a
+        or      0C0h                    ; visible, 5th byte follows
+        out     (c), a
+        ld      a, e
         and     1
         rrca
         rrca
-        or      80h
+        or      80h                     ; 4-bit pattern, N6
         out     (c), a
-        inc     d
-        ld      a, d
-        cp      12
-        jr      nz, ps_loop
+        ld      hl, ps_n
+        inc     (hl)
+        ld      hl, ps_tx
+        inc     (hl)
+        pop     bc
+        dec     b
+        jp      nz, po_col
+        ld      hl, ps_ty
+        inc     (hl)
+        pop     bc
+        dec     b
+        jp      nz, po_row
         ret
+
+ps_n     DB 0
+ps_level DB 0
+ps_flip  DB 0
+ps_first DB 0
+ps_tw    DB 0
+ps_th    DB 0
+ps_h     DB 0
+ps_w     DB 0
+ps_pass  DB 0
+ps_pent  DB 0
+ps_hf    DB 0
+ps_pal   DB 0
+ps_pat   DB 0
+ps_tx    DB 0
+ps_ty    DB 0
+ps_carx  DW 0
+ps_x0    DW 0
+ps_y0    DB 0
 
 ; ---------------------------------------------------------------------------
 ; start_stage: palette, track tables, reset road state
@@ -801,6 +1107,7 @@ ph_nl:
         sbc     hl, de
 ph_nr:
         ld      (car_x), hl
+        call    car_anim
         ; cornering push: car_x += curv * speed / 1024
         ld      hl, (road_pos+2)
         ld      de, 3
@@ -826,6 +1133,96 @@ ph_cp:
         ld      hl, (car_x)
         add     hl, de
         ld      (car_x), hl
+        ret
+
+; car_anim: steering ramp for the car frame, wheel palette and hair timing (per tick)
+car_anim:
+        ld      a, (controls)
+        ld      c, a
+        ld      a, (steer_adj)
+        bit     2, c
+        jr      z, ca_nl
+        sub     8                       ; left: towards -127
+        jp      po, ca_set
+        ld      a, -127
+        jr      ca_set
+ca_nl:
+        bit     3, c
+        jr      z, ca_centre
+        add     a, 8                    ; right: towards +127
+        jp      po, ca_set
+        ld      a, 127
+        jr      ca_set
+ca_centre:
+        or      a
+        jr      z, ca_set
+        jp      m, ca_up
+        sub     8
+        jp      p, ca_set
+        xor     a
+        jr      ca_set
+ca_up:
+        add     a, 8
+        jp      m, ca_set
+        xor     a
+ca_set:
+        ld      (steer_adj), a
+        ; wheels: palette frame advances faster with speed (OFerrari::set_ferrari_palette)
+        ld      hl, (speed)
+        ld      a, h
+        or      l
+        jr      z, ca_hair
+        ld      b, 5
+ca_sr:
+        srl     h
+        rr      l
+        djnz    ca_sr                   ; speed >> 5
+        ld      a, 5
+        sub     l
+        jr      nc, ca_wr
+        xor     a
+ca_wr:
+        ld      b, a                    ; reload
+        ld      hl, wheel_cnt
+        ld      a, (hl)
+        or      a
+        jr      z, ca_wtog
+        dec     (hl)
+        jr      ca_hair
+ca_wtog:
+        ld      (hl), b
+        ld      hl, wheel_pal
+        inc     (hl)
+ca_hair:
+        ; hair: flicks faster with speed (OFerrari::set_passenger_frame)
+        ld      hl, (speed)
+        ld      a, h
+        or      l
+        ret     z
+        ld      a, h
+        or      a
+        ld      a, l
+        jr      z, ca_h8
+        ld      a, 0FFh
+ca_h8:
+        rlca
+        rlca
+        rlca
+        and     7                       ; inc >> 5
+        ld      b, a
+        ld      a, 9
+        sub     b
+        ld      b, a
+        ld      hl, hair_cnt
+        ld      a, (hl)
+        or      a
+        jr      z, ca_htog
+        dec     (hl)
+        ret
+ca_htog:
+        ld      (hl), b
+        ld      hl, hair
+        inc     (hl)
         ret
 
 ; on_road: Z if |car_x - w| < ON_ROAD or |car_x + w| < ON_ROAD
@@ -867,5 +1264,4 @@ code_end:
 
 ; ---------------------------------------------------------------------------
         ORG     0C000h
-        INCLUDE "car.inc"
 data_end:

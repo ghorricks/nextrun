@@ -1,0 +1,133 @@
+"""Extract the player car and passengers from the user's own OutRun sprite ROMs
+(decoding as in CannonBall's hwsprites.cpp; table addresses from oaddresses.hpp)
+and convert them to ZX Spectrum Next 4-bit sprite patterns.
+
+Nothing here contains graphics: everything is read from the ROM set the user supplies.
+"""
+import struct
+import romdata
+
+SPRITE_ROMS = [  # 4-way interleaved, 1MB
+    ("mpr-10371.9", 0x000000, 0x7CC86208), ("mpr-10373.10", 0x000001, 0xB0D26AC9),
+    ("mpr-10375.11", 0x000002, 0x59B60BD7), ("mpr-10377.12", 0x000003, 0x17A1B04A),
+    ("mpr-10372.13", 0x080000, 0xB557078C), ("mpr-10374.14", 0x080001, 0x8051E517),
+    ("mpr-10376.15", 0x080002, 0xF3B8F318), ("mpr-10378.16", 0x080003, 0xA1062984),
+]
+SPRITE_FERRARI_FRAMES = 0x9ECC      # 9 x (frame addr long, passenger index word, x offset word)
+SPRITE_PASS_FRAMES = 0xA6EC         # male, female, male (hair 2), female (hair 2)
+PASS1_OFFSET, PASS2_OFFSET = 0xA6FC, 0xA75C
+PAL_SPRITES_ROM = 0x14ED8           # 32 bytes per palette
+PAL_CAR = 2                         # red; +1 wheel frame, +2 brake lights
+PAL_PASS1, PAL_PASS2 = 0x2D, 0x2E
+
+
+def load_sprite_rom(path):
+    import zlib
+    files = romdata._open_files(path)
+    by_crc = {zlib.crc32(v): v for v in files.values()}
+    rom = bytearray(0x100000)
+    for name, off, crc in SPRITE_ROMS:
+        data = files.get(name) or by_crc.get(crc)
+        if data is None or zlib.crc32(data) != crc:
+            raise SystemExit(f"sprite ROM {name} missing or wrong checksum")
+        rom[off:off + 4 * len(data):4] = data
+    # 32-bit words as CannonBall builds them: byte 3 of each group is the most significant
+    return [rom[i + 3] << 24 | rom[i + 2] << 16 | rom[i + 1] << 8 | rom[i] for i in range(0, len(rom), 4)]
+
+
+def decode_frame(rom0, words, frame_addr):
+    """Full-size frame at frame_addr: header +3 height, +5 pitch (words), +7 bank, +8 offset.
+    Returns (width, height, rows of 4-bit values)."""
+    height = rom0.r8(frame_addr + 3)
+    pitch = rom0.r8(frame_addr + 5)
+    bank = rom0.r8(frame_addr + 7)
+    offset = rom0.r16(frame_addr + 8, signed=False)
+    base = bank * 0x10000 + offset
+    rows = []
+    width = 0
+    for r in range(height):
+        a = base + r * pitch
+        row = []
+        while True:
+            w = words[a & 0x3FFFF]
+            a += 1
+            row += [(w >> s) & 15 for s in range(28, -4, -4)]
+            if (w & 0xF0) == 0xF0 or len(row) >= 512:
+                break
+        rows.append(row)
+        width = max(width, len(row))
+    rows = [r + [15] * (width - len(r)) for r in rows]
+    return width, height, rows
+
+
+def palette(rom0, pal):
+    out = []
+    for k in range(16):
+        w = rom0.r16(PAL_SPRITES_ROM + pal * 32 + k * 2, signed=False)
+        out.append(romdata.sega_colour(w))
+    return out
+
+
+def to_patterns(width, height, rows):
+    """4-bit Next patterns (16x16, 128 bytes), tiles row by row. Arcade values 0, 15 (and
+    the 10 shadow) become transparent 0."""
+    tw, th = (width + 15) // 16, (height + 15) // 16
+    pats = []
+    for ty in range(th):
+        for tx in range(tw):
+            p = bytearray()
+            for y in range(16):
+                for x in range(0, 16, 2):
+                    def px(xx, yy):
+                        if yy >= height or xx >= width:
+                            return 0
+                        v = rows[yy][xx]
+                        return 0 if v in (0, 10, 15) else v
+                    X, Y = tx * 16 + x, ty * 16 + y
+                    p.append(px(X, Y) << 4 | px(X + 1, Y))
+            pats.append(bytes(p))
+    return tw, th, pats
+
+
+def car_pages(rom_path, rom0):
+    """Pattern pages (2 x 8K) and an info page for the car and passengers."""
+    words = load_sprite_rom(rom_path)
+    patterns = []
+    info = bytearray(0x2000)
+    report = []
+    # palettes: 0-3 car (wheel frame, brake), 4 male passenger, 5 female passenger
+    pals = [palette(rom0, PAL_CAR + k) for k in range(4)] + [palette(rom0, PAL_PASS1), palette(rom0, PAL_PASS2)]
+    for k, pal in enumerate(pals):
+        for j, c in enumerate(pal):
+            r, g, b = (min(7, round(v * 7 / 255)) for v in c)
+            info[k * 32 + j * 2] = (r << 5) | (g << 2) | (b >> 1)
+            info[k * 32 + j * 2 + 1] = b & 1
+    # car: flat-road frames for turn levels 0, 1, 2 (table entries 0, 3, 6)
+    for lvl in range(3):
+        e = SPRITE_FERRARI_FRAMES + (lvl * 3) * 8
+        fa = rom0.r32(e)
+        pass_idx = rom0.r16(e + 4)
+        x_off = rom0.r16(e + 6)
+        w, h, rows = decode_frame(rom0, words, fa)
+        tw, th, pats = to_patterns(w, h, rows)
+        struct.pack_into("<BBBBhBB", info, 0x100 + lvl * 8, len(patterns), tw, th, h, x_off, pass_idx, w)
+        patterns += pats
+        report.append(("car", lvl, w, h, rows))
+    # passengers: male/female, two hair frames each
+    for k in range(4):
+        fa = rom0.r32(SPRITE_PASS_FRAMES + k * 4)
+        w, h, rows = decode_frame(rom0, words, fa)
+        tw, th, pats = to_patterns(w, h, rows)
+        struct.pack_into("<BBBB", info, 0x140 + k * 4, len(patterns), tw, th, h)
+        patterns += pats
+        report.append(("pass", k, w, h, rows))
+    # passenger offsets (x, y words) for frames 0..95 bytes of each table
+    for t, base in enumerate((PASS1_OFFSET, PASS2_OFFSET)):
+        for k in range(24):
+            x = rom0.r16(base + k * 4)
+            y = rom0.r16(base + k * 4 + 2)
+            struct.pack_into("<hh", info, 0x180 + t * 96 + k * 4, x, y)
+    assert len(patterns) <= 128, f"{len(patterns)} sprite patterns"
+    info[0x1F0] = len(patterns)
+    pat = b"".join(patterns).ljust(0x4000, b"\0")
+    return [pat[:0x2000], pat[0x2000:]], bytes(info), report

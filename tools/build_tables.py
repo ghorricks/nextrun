@@ -103,4 +103,3 @@ def tables2():
 
 if __name__ == "__main__":
     tables2()
-    car()
