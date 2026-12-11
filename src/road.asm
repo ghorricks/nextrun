@@ -210,6 +210,8 @@ uw_stop:
         ret
 uw_d0   DS      4
 s2_ptr  DW      0
+s2_t    DS      4
+ry_write DB     1                       ; 0: tick without a frame after it (no height writes)
 cpe4    DS      4
 
 ; ===========================================================================
@@ -1067,7 +1069,7 @@ s2_noclamp:
         sbc     hl, de
         ld      (scanline), hl
         bit     7, d
-        jr      nz, s2_after            ; sec < 0
+        jp      nz, s2_after            ; sec < 0
         inc     de                      ; sec + 1 entries
         ld      b, d
         ld      c, e
@@ -1091,6 +1093,30 @@ s2_noclamp:
         ld      (cpe4), hl
         ld      (cpe4+2), de
         pop     bc
+        ld      a, (ry_write)           ; no frame after this tick: just the total
+        or      a
+        jr      nz, s2_write
+        push    bc                      ; total += cpe4 * count (same sum, one step)
+        ld      de, (cpe4)
+        call    umul16                  ; DE:HL = count * low word
+        ld      (s2_t), hl
+        ld      (s2_t+2), de
+        pop     bc
+        ld      de, (cpe4+2)
+        call    umul16                  ; HL = low word of count * high word
+        ld      bc, (s2_t+2)
+        add     hl, bc
+        push    hl
+        ld      hl, (total)
+        ld      bc, (s2_t)
+        add     hl, bc
+        ld      (total), hl
+        pop     bc
+        ld      hl, (total+2)
+        adc     hl, bc
+        ld      (total+2), hl
+        jp      s2_after
+s2_write:
         ld      a, c
         dec     bc
         inc     b                       ; B = outer count for DJNZ-style loop on BC
@@ -1322,6 +1348,9 @@ set_y_horizon:
         adc     hl, bc
         ld      (yh_d2+2), hl
         ; 512 entries: th += d2; road_y[--a0] = bits 12..27 of th
+        ld      a, (ry_write)           ; (only when a frame follows)
+        or      a
+        jp      z, yh_done
         ld      ix, ROAD_Y+1024
         ld      hl, 0
         ld      de, 0
@@ -1358,6 +1387,7 @@ yh_loop:
         ld      a, b
         or      c
         jr      nz, yh_loop
+yh_done:
         ld      hl, 0
         ld      (ROAD_UNK), hl
         ld      hl, (height_start)
@@ -1383,6 +1413,9 @@ yh_d2   DS      4
 ; ---------------------------------------------------------------------------
 ; set_horizon_y: smooth the crests listed in road_unk (ORoad::set_horizon_y)
 set_horizon_y:
+        ld      a, (ry_write)           ; smooths the written heights: only when drawn
+        or      a
+        ret     z
         ld      ix, ROAD_UNK
 hy_loop:
         ld      l, (ix+0)

@@ -1219,6 +1219,12 @@ up_tl:
         jr      c, up_tdone
         sub     c
         ld      (hl), a
+        cp      c                       ; another tick to come before this frame?
+        ld      a, 0
+        jr      nc, up_rw
+        inc     a                       ; last tick: write the road heights
+up_rw:
+        ld      (ry_write), a
         push    hl
         call    physics
         call    move
