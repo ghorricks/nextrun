@@ -1644,10 +1644,13 @@ dec_frame:
         ld      (fr_wd), a
         ld      (fr_row), a
 df_row:
+        ld      a, (fr_h)
+        ld      b, a
         ld      a, (fr_row)
-        ld      hl, fr_h
-        cp      (hl)
+        cp      b
+        jr      z, df_last              ; the hardware draws height + 1 rows
         jr      nc, df_tiles
+df_last:
         ; j = j0 + row * pitch
         ld      e, a
         ld      a, (fr_pitch)
@@ -1703,12 +1706,8 @@ df_nw:
         jr      df_row
 df_px:                                  ; store nibble A at DE (0, 10, 15 -> 0), E++
         and     0Fh
-        jr      z, dp_z
-        cp      10
-        jr      z, dp_t
         cp      15
         jr      nz, dp_z
-dp_t:
         xor     a
 dp_z:
         ld      (de), a
@@ -1724,7 +1723,7 @@ df_tiles:
         srl     a
         ld      (fr_tw), a
         ld      a, (fr_h)
-        add     a, 15
+        add     a, 16                   ; (h + 1 + 15) / 16
         rra
         srl     a
         srl     a

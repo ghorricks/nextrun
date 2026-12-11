@@ -56,7 +56,7 @@ Speed is shown top left, the build number top centre, and the gear top right.
 
 When a new build changes the data format, the engine rebuilds NEXTRUN.DAT from OUTRUN.ZIP
 by itself. NEXTRUN.DAT and OUTRUN.ZIP are yours: keep them for your own use and never commit
-them here. The current data format is 3.
+them here. The current data format is 4.
 
 The PC converter still exists for development and makes an identical file:
 `python3 tools/nextrun_convert.py path/to/outrun.zip` (add `--preview 1` for a picture).

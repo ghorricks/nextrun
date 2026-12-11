@@ -37,7 +37,7 @@ def load_sprite_rom(path):
 
 def decode_frame(rom0, words, frame_addr):
     """Full-size frame at frame_addr: header +3 height, +5 pitch (words), +7 bank, +8 offset.
-    Returns (width, height, rows of 4-bit values)."""
+    Returns (width, height, rows of 4-bit values); rows has height + 1 lines, as drawn."""
     height = rom0.r8(frame_addr + 3)
     pitch = rom0.r8(frame_addr + 5)
     bank = rom0.r8(frame_addr + 7)
@@ -45,7 +45,7 @@ def decode_frame(rom0, words, frame_addr):
     base = bank * 0x10000 + offset
     rows = []
     width = 0
-    for r in range(height):
+    for r in range(height + 1):        # the hardware draws one row more than the stored height
         a = base + r * pitch
         row = []
         while True:
@@ -71,6 +71,7 @@ def palette(rom0, pal):
 def to_patterns(width, height, rows):
     """4-bit Next patterns (16x16, 128 bytes), tiles row by row. Arcade values 0, 15 (and
     the 10 shadow) become transparent 0."""
+    height = len(rows)
     tw, th = (width + 15) // 16, (height + 15) // 16
     pats = []
     for ty in range(th):
@@ -82,7 +83,7 @@ def to_patterns(width, height, rows):
                         if yy >= height or xx >= width:
                             return 0
                         v = rows[yy][xx]
-                        return 0 if v in (0, 10, 15) else v
+                        return 0 if v in (0, 15) else v   # 10 is only a shadow on shadow sprites
                     X, Y = tx * 16 + x, ty * 16 + y
                     p.append(px(X, Y) << 4 | px(X + 1, Y))
             pats.append(bytes(p))
