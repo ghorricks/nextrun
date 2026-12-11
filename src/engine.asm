@@ -113,6 +113,8 @@ flip_req        DB 0
 frames          DB 0
 last_frames     DB 0
 tick_acc        DB 0
+tick_mul        DB 3                    ; set from NextReg 05h (50/60Hz) at start
+tick_div        DB 5
 controls        DB 0
 space_old       DB 0
 steer_dir       DB 0
@@ -162,6 +164,18 @@ start:
         ld      (stage), a
         ld      (space_old), a
         ld      (steer_dir), a
+        ; 50 or 60Hz video (NextReg 05h bit 2): keep the arcade's 30 ticks a second
+        ld      bc, 243Bh
+        ld      a, 05h
+        out     (c), a
+        inc     b
+        in      a, (c)
+        and     04h
+        ld      hl, 0503h               ; 50Hz: 3 per vblank, tick at 5
+        jr      z, hz50
+        ld      hl, 0201h               ; 60Hz: 1 per vblank, tick at 2
+hz50:
+        ld      (tick_mul), hl          ; tick_mul, tick_div
         call    clear_layer2
         call    draw_build
         call    check_update            ; online: offer a newer engine build
@@ -930,19 +944,30 @@ up_ticks:
         ld      b, (hl)
         ld      (hl), a
         sub     b                       ; vblanks since last update
+        ld      hl, tick_acc
+        ld      c, (hl)
+        jr      z, up_zero
         cp      10
         jr      c, up_cap
         ld      a, 10
 up_cap:
-        ld      b, a
-        add     a, a
-        add     a, b                    ; *3
+        ld      b, a                    ; arcade ticks are 30 a second:
+        ld      a, (tick_mul)           ; 50Hz: 3 per vblank, tick at 5
+        ld      e, a                    ; 60Hz: 1 per vblank, tick at 2
+        xor     a
+up_mul:
+        add     a, e
+        djnz    up_mul
         ld      hl, tick_acc
         add     a, (hl)
 up_tl:
-        cp      5
+        ld      b, a
+        ld      a, (tick_div)
+        ld      c, a
+        ld      a, b
+        cp      c
         jr      c, up_tdone
-        sub     5
+        sub     c
         ld      (hl), a
         push    hl
         call    physics
@@ -952,6 +977,7 @@ up_tl:
         jr      up_tl
 up_tdone:
         ld      (hl), a
+up_zero:
         ; end of stage?
         ld      hl, (road_pos+2)
         ld      de, ROAD_END

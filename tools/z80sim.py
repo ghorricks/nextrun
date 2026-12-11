@@ -107,6 +107,8 @@ class Next:
             return r | 0xE0
         if port & 0xFF == 0x1F:
             return self.kempston
+        if port == 0x253B:
+            return self.nr[self.nr_sel] & 0xFF
         return 0xFF
 
 
