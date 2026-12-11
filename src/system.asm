@@ -155,6 +155,7 @@ ld_missing:
         jr      c, ld_halt
         call    clear_layer2
         call    draw_build
+        call    hud_reset
         jp      load_data
 ld_stop:
         call    message

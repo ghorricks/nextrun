@@ -122,7 +122,12 @@ fps_cnt         DB 0                    ; frames drawn since the last FPS update
 fps_disp        DB 0                    ; frames drawn in the last second
 fps_mark        DB 0                    ; vblank count at the last FPS update
 vb_rate         DB 50
-game_on         DB 0                    ; 1 once IM2 is set up and interrupts are on
+game_on         DB 0
+lock_n          DB 0                    ; frame-rate lock: 0 off, 2 or 3 refreshes per frame (key L)
+lock_old        DB 0
+lock_mark       DB 0
+hud_sig_a       DS 5                    ; HUD last drawn in each buffer: speed, gear, fps, lock
+hud_sig_b       DS 5                    ; 1 once IM2 is set up and interrupts are on
 car_incl        DB 0                    ; car slope frame 0-2 (patterns loaded for it)
 car_src         DS 9                    ; each car frame's first pattern in NEXTRUN.DAT
 dma_ok          DB 0                    ; 1 = core 3.03+ blitter (zxnDDMA) is used
@@ -223,6 +228,9 @@ no_dma:
         xor     a
         ld      (img_ok), a
         ld      (game_on), a
+        ld      (lock_n), a
+        ld      (lock_old), a
+        call    hud_reset
         call    clear_layer2
         call    draw_build
         call    check_update            ; online: offer a newer engine build
@@ -287,12 +295,27 @@ isr_nf:
 request_flip:
         ld      hl, fps_cnt
         inc     (hl)
+        ld      a, (lock_n)             ; locked: flip every lock_n refreshes exactly
+        or      a
+        jr      z, rf_go
+        dec     a
+        ld      b, a                    ; the flip happens at the next refresh
+rf_lock:
+        ld      a, (lock_mark)
+        ld      c, a
+        ld      a, (frames)
+        sub     c
+        cp      b
+        jr      c, rf_lock
+rf_go:
         ld      a, (back_bank)
         ld      (flip_req), a
 rf_wait:
         ld      a, (flip_req)
         or      a
         jr      nz, rf_wait
+        ld      a, (frames)
+        ld      (lock_mark), a
         ld      a, (back_bank)
         cp      L2_BANK_A
         ld      a, L2_BANK_B
@@ -966,6 +989,76 @@ db_page DB      0
 ; ---------------------------------------------------------------------------
 ; draw_hud: speed (top left) and gear (top right) in the top letterbox of the back screen
 draw_hud:
+        ; frames per second, measured over each second of vblanks
+        ld      a, (fps_mark)
+        ld      b, a
+        ld      a, (frames)
+        sub     b
+        ld      hl, vb_rate
+        cp      (hl)
+        jr      c, dh_same
+        ld      a, (frames)
+        ld      (fps_mark), a
+        ld      a, (fps_cnt)
+        ld      (fps_disp), a
+        xor     a
+        ld      (fps_cnt), a
+dh_same:
+        ; redraw only if speed, gear, fps or lock changed since this buffer was drawn
+        ld      a, (back_bank)
+        cp      L2_BANK_A
+        ld      de, hud_sig_a
+        jr      z, dh_sa
+        ld      de, hud_sig_b
+dh_sa:
+        ld      hl, speed
+        ld      a, (de)
+        cp      (hl)
+        jr      nz, dh_new
+        inc     de
+        inc     hl
+        ld      a, (de)
+        cp      (hl)
+        jr      nz, dh_new
+        inc     de
+        ld      a, (gear)
+        ex      de, hl
+        cp      (hl)
+        ex      de, hl
+        jr      nz, dh_new
+        inc     de
+        ld      a, (fps_disp)
+        ex      de, hl
+        cp      (hl)
+        ex      de, hl
+        jr      nz, dh_new
+        inc     de
+        ld      a, (lock_n)
+        ex      de, hl
+        cp      (hl)
+        ex      de, hl
+        ret     z                       ; nothing to redraw
+dh_new:
+        ld      a, (back_bank)
+        cp      L2_BANK_A
+        ld      de, hud_sig_a
+        jr      z, dh_sb
+        ld      de, hud_sig_b
+dh_sb:
+        ld      hl, (speed)
+        ex      de, hl
+        ld      (hl), e
+        inc     hl
+        ld      (hl), d
+        inc     hl
+        ld      a, (gear)
+        ld      (hl), a
+        inc     hl
+        ld      a, (fps_disp)
+        ld      (hl), a
+        inc     hl
+        ld      a, (lock_n)
+        ld      (hl), a
         ; "nnn KM/H"
         ld      hl, (speed)
         ld      ix, hud_buf
@@ -1002,21 +1095,6 @@ dh_lz:
 dh_g:
         ld      de, 320-8-9*6
         call    draw_text
-        ; frames per second, measured over each second of vblanks
-        ld      a, (fps_mark)
-        ld      b, a
-        ld      a, (frames)
-        sub     b
-        ld      hl, vb_rate
-        cp      (hl)
-        jr      c, dh_fps
-        ld      a, (frames)
-        ld      (fps_mark), a
-        ld      a, (fps_cnt)
-        ld      (fps_disp), a
-        xor     a
-        ld      (fps_cnt), a
-dh_fps:
         ld      a, (fps_disp)
         ld      l, a
         ld      h, 0
@@ -1030,12 +1108,31 @@ dh_fps:
         ld      de, hud_buf+2
         ld      bc, 8
         ldir
+        ld      a, (lock_n)             ; "nn FPS L2" when locked
+        or      a
+        jr      z, dh_nl
+        add     a, '0'
+        ld      (hud_buf+8), a
+        ld      a, 'L'
+        ld      (hud_buf+7), a
+dh_nl:
         ld      hl, hud_buf
         ld      de, 72
         call    draw_text
         NREG    50h, 0FFh
         ld      a, 0FFh
         ld      (win_cur), a
+        ret
+
+; hud_reset: both buffers' HUD must be redrawn
+hud_reset:
+        ld      a, 0FFh
+        ld      hl, hud_sig_a
+        ld      b, 10
+hr_l:
+        ld      (hl), a
+        inc     hl
+        djnz    hr_l
         ret
 
 ; ASCII digit of HL / BC into (ix), HL = remainder, ix += 1
@@ -1163,6 +1260,28 @@ update:
         xor     1
         ld      (gear), a
 up_ng:
+        ; frame-rate lock on a new press of L: off, every 2nd, every 3rd refresh
+        ld      a, (controls)
+        and     80h
+        ld      hl, lock_old
+        ld      b, (hl)
+        ld      (hl), a
+        jr      z, up_nl
+        ld      a, b
+        or      a
+        jr      nz, up_nl
+        ld      a, (lock_n)
+        inc     a
+        cp      2
+        jr      nc, up_l2
+        ld      a, 2                    ; 0 -> 2
+up_l2:
+        cp      4
+        jr      c, up_l3
+        xor     a                       ; 3 -> off
+up_l3:
+        ld      (lock_n), a
+up_nl:
         ; next stage on a new press of N
         ld      a, (controls)
         and     20h
@@ -1297,6 +1416,11 @@ read_controls:
         jr      z, $+4
         set     4, c
 rc_done:
+        ld      a, 0BFh                 ; L: frame-rate lock
+        in      a, (0FEh)
+        bit     1, a
+        jr      nz, $+4
+        set     7, c
         ld      a, c
         ld      (controls), a
         ret

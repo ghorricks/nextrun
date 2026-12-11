@@ -211,6 +211,8 @@ uw_stop:
         ret
 uw_d0   DS      4
 s2_ptr  DW      0
+x_due   DB      0                       ; road position moved since the curve was worked out
+x_alt   DB      0
 s2_t    DS      4
 ry_write DB     1                       ; 0: tick without a frame after it (no height writes)
 cpe4    DS      4
@@ -224,13 +226,25 @@ pipeline:
         or      a
         sbc     hl, de
         ld      (pos_change), hl
-        ld      a, h
-        or      l
-        jr      nz, pl_x
+        ld      a, h                    ; road curve: every second frame (it is worked
+        or      l                       ; out afresh from the position each time)
+        jr      z, pl_nc
+        ld      a, 1
+        ld      (x_due), a
+pl_nc:
         ld      a, (x_first)
+        or      a
+        jr      nz, pl_x
+        ld      a, (x_alt)
+        xor     1
+        ld      (x_alt), a
+        jr      z, pl_y                 ; the other frame
+        ld      a, (x_due)
         or      a
         jr      z, pl_y
 pl_x:
+        xor     a
+        ld      (x_due), a
         xor     a
         ld      (x_first), a
         call    map_path
