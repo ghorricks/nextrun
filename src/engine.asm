@@ -229,6 +229,7 @@ no_dma:
         call    load_data               ; NEXTRUN.DAT (made from the user's ROMs) into pages 40+
         call    load_car                ; car and passenger sprites from NEXTRUN.DAT
         call    build_images            ; road line images for the blitter
+        call    build_masks             ; and which runs the overlap layers fill
         ; game stack and IM2 table in bank 5 (always mapped while playing), clear of the
         ; code: table 7D00-7E00, jump at 7E7E, stack below 8000h
         ld      sp, 8000h
