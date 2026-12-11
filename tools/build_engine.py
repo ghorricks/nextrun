@@ -80,7 +80,7 @@ banks = {2: engine[:0x4000], 0: engine[0x4000:0x8000]}
 hdr = bytearray(512)
 hdr[0:8] = b"NextV1.2"
 hdr[9] = len(banks)
-struct.pack_into("<HH", hdr, 12, 0xBE00, 0x8000)
+struct.pack_into("<HH", hdr, 12, 0xC000, 0x8000)
 for bk in banks:
     hdr[18 + bk] = 1
 nex = bytes(hdr) + banks[2] + banks[0]          # file order: 5, 2, 0, ...

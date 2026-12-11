@@ -155,7 +155,7 @@ cf_end:
         ret
 start:
         di
-        ld      sp, 0BE00h
+        ld      sp, 0C000h              ; start-up stack: BE00-BFFF is free until IM2 is set up
         NREG    07h, 3                  ; 28MHz
         NREG    68h, 80h                ; ULA off
         NREG    15h, 03h                ; sprites on, over border, order S L U
@@ -230,6 +230,8 @@ no_dma:
         call    load_data               ; NEXTRUN.DAT (made from the user's ROMs) into pages 40+
         call    load_car                ; car and passenger sprites from NEXTRUN.DAT
         call    build_images            ; road line images for the blitter
+        ; game stack in bank 5 (7C00-7FFF, always mapped while playing), clear of the code
+        ld      sp, 8000h
         ; IM2
         ld      hl, 0BE00h
         ld      de, 0BE01h
