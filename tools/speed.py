@@ -70,10 +70,10 @@ while len(frames) < int(sys.argv[3]):
         t_frame += c
         i = bisect.bisect_right(labs, pc) - 1
         per[syms[labs[i]]] += c
-    db = m.dma_bytes
+    db = m.dma_t
     cpu.step()
-    if m.dma_bytes != db and started:
-        t = (m.dma_bytes - db) * DMA_T
+    if m.dma_t != db and started:
+        t = m.dma_t - db
         t_frame += t
         per["(blitter)"] += t
     cpu.count += 1

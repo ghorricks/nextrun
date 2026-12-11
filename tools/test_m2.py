@@ -105,10 +105,13 @@ def layer2(bank):
     return img
 
 
-m.keys[0xFB] = 1                 # hold accelerate
+import os
+IL = os.environ.get("IL") == "1"   # interlaced: hold each position for 2 frames, check the 2nd
+if not IL:
+    m.keys[0xFB] = 1             # hold accelerate
 STAGES = [int(v) for v in sys.argv[5].split(",")] if len(sys.argv) > 5 else [0]
 JUMPS = [0, 300, 620, 950, 1300, 1650]
-plan = [(st, j) for st in STAGES for j in JUMPS]
+plan = [(st, j) for st in STAGES for j in JUMPS for _ in range(2 if IL else 1)]
 plan_i = 0
 PC_PIPE, PC_RENDER, PC_FLIP = syms["pipeline"], syms["render"], syms["request_flip"]
 frames_checked = 0
@@ -134,7 +137,8 @@ while frames_checked < FRAMES and budget < 400_000_000:
                 continue
             m.wr(syms["road_pos"] + 2, j & 0xFF)
             m.wr(syms["road_pos"] + 3, j >> 8)
-            m.wr(syms["speed"], 250)
+            m.wr(syms["interlace"], 1 if IL else 0)
+            m.wr(syms["speed"], 0 if IL else 250)
             m.wr(syms["speed"] + 1, 0)
         rd = snapshot_to_py()
         rd.pipeline()
@@ -154,6 +158,8 @@ while frames_checked < FRAMES and budget < 400_000_000:
         # sky lines are only redrawn when needed, so compare road lines only
         road_rows = {y + 16 for y in range(224) if rd.lines.get(y) is not None}
         rdiff = [i for i in diff if i // 320 in road_rows]
+        if IL and frames_checked % 2 == 0:
+            rdiff = []                       # first frame of a pair: half the lines are older
         print(f"   render: {len(rdiff)} road pixels differ")
         if rdiff:
             i = rdiff[0]

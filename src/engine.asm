@@ -120,7 +120,10 @@ fps_cnt         DB 0                    ; frames drawn since the last FPS update
 fps_disp        DB 0                    ; frames drawn in the last second
 fps_mark        DB 0                    ; vblank count at the last FPS update
 vb_rate         DB 50
-dma_ok          DB 0                    ; 1 = core 3.03+ blitter (zxnDDMA) is used                   ; vblanks per second
+dma_ok          DB 0                    ; 1 = core 3.03+ blitter (zxnDDMA) is used
+interlace       DB 0                    ; 1 = half the road lines drawn each frame (key I)
+il_old          DB 0
+field           DB 0                   ; vblanks per second
 tick_mul        DB 3                    ; set from NextReg 05h (50/60Hz) at start
 tick_div        DB 5
 controls        DB 0
@@ -214,6 +217,10 @@ hz50:
         inc     a
 no_dma:
         ld      (dma_ok), a
+        ld      (interlace), a          ; on by default where the blitter can copy
+        xor     a
+        ld      (il_old), a
+        ld      (field), a
         call    clear_layer2
         call    draw_build
         call    check_update            ; online: offer a newer engine build
@@ -858,8 +865,13 @@ dh_fps:
         add     a, '0'
         ld      (ix+0), a
         ld      hl, hud_fps
+        ld      a, (interlace)
+        or      a
+        jr      z, dh_f2
+        ld      hl, hud_fpsi
+dh_f2:
         ld      de, hud_buf+2
-        ld      bc, 5
+        ld      bc, 8
         ldir
         ld      hl, hud_buf
         ld      de, 72
@@ -883,12 +895,25 @@ hd_l:
         ret
 
 hud_kmh  DB      " KM/H", 0
-hud_fps  DB      " FPS", 0
+hud_fps  DB      " FPS   ", 0
+hud_fpsi DB      " FPS IL", 0
 hud_low  DB      "GEAR LOW ", 0
 hud_high DB      "GEAR HIGH", 0
 
 ; draw_text: HL = string (0-terminated, ASCII 32..95), DE = x, rows 4..10 of the back screen
 draw_text:
+        ld      bc, 243Bh               ; font lives in page 0: map it into slot 6
+        ld      a, 56h
+        out     (c), a
+        inc     b
+        in      a, (c)
+        push    af
+        NREG    56h, 0
+        call    dt_text
+        pop     af
+        NREGA   56h
+        ret
+dt_text:
         ld      a, (back_bank)
         add     a, a
         ld      (dt_base), a
@@ -982,6 +1007,23 @@ update:
         xor     1
         ld      (gear), a
 up_ng:
+        ; interlaced road on / off on a new press of I (needs the blitter)
+        ld      a, (controls)
+        and     40h
+        ld      hl, il_old
+        ld      b, (hl)
+        ld      (hl), a
+        jr      z, up_ni
+        ld      a, b
+        or      a
+        jr      nz, up_ni
+        ld      a, (dma_ok)
+        or      a
+        jr      z, up_ni
+        ld      a, (interlace)
+        xor     1
+        ld      (interlace), a
+up_ni:
         ; next stage on a new press of N
         ld      a, (controls)
         and     20h
@@ -1079,8 +1121,11 @@ read_controls:
         bit     0, a
         jr      nz, $+4
         set     1, c
-        ld      a, 0DFh                 ; O P
+        ld      a, 0DFh                 ; O P I
         in      a, (0FEh)
+        bit     2, a
+        jr      nz, $+4
+        set     6, c
         bit     1, a
         jr      nz, $+4
         set     2, c
@@ -1363,5 +1408,6 @@ code_end:
         ENDIF
 
 ; ---------------------------------------------------------------------------
-        ORG     0C000h
+        ORG     0C000h                  ; bank 0, page 0: read with slot 6 mapped to page 0
+        INCLUDE "font.inc"
 data_end:
