@@ -38,6 +38,24 @@ with open(os.path.join(SRC, "build.inc"), "w") as f:
     f.write(f'BUILD_ID    DB "NRBUILD:{build_id}", 0\n')
     f.write(f"BUILD_W     EQU {len(cols)}\n")
     f.write("BUILD_BMP   DB " + ",".join(map(str, cols)) + "\n")
+    # on-Next converter: which zip members to use (matched by CRC) and colour rounding
+    import romdata, sprites
+
+    def crc_db(c):
+        return ",".join(f"0{b:02X}h" for b in c.to_bytes(4, "little"))
+    pg = {"rom0": "PG_ROM0", "rom1": "PG_ROM1"}
+    f.write("ZP_TABLE1:\n")
+    for name, (rom, off, crc) in romdata.PROGRAM_ROMS.items():
+        if rom == "rom0" and off >= 0x20000:
+            continue                                  # second half of CPU 0 not needed yet
+        f.write(f"            DB {crc_db(crc)}, {pg[rom]}+{off // 0x2000 & ~1}, {off & 1}, 2, 2 ; {name}\n")
+    f.write(f"            DB {crc_db(0x22794426)}, PG_ROAD, 0, 1, 1 ; opr-10185.11\n")
+    f.write("            DB 0,0,0,0\nZP_TABLE2:\n")
+    for name, off, crc in sprites.SPRITE_ROMS:
+        f.write(f"            DB {crc_db(crc)}, {(off >> 19) * 4 + (off & 3)}, 0,0,0 ; {name}\n")
+    f.write("            DB 0,0,0,0\n")
+    q = [min(7, round(round(c * 255 / 31) * 7 / 255)) for c in range(32)]
+    f.write("Q53_TAB     DB " + ",".join(map(str, q)) + "\n")
     # font for on-screen text: ASCII 32..95, 5 column bytes each (bit 0 = top row)
     f.write("FONT_TAB:\n")
     for code in range(32, 96):

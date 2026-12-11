@@ -272,7 +272,7 @@ lc_pal:
         ld      bc, 303Bh
         xor     a
         out     (c), a
-        ld      a, (CARINFO+0F0h)       ; pattern count
+        ld      a, (CARINFO+1F0h)       ; pattern count
         ld      d, a
         ld      e, 0
         srl     d
@@ -1256,6 +1256,8 @@ or_yes:
         INCLUDE "tables2.inc"
         INCLUDE "build.inc"
         INCLUDE "system.asm"
+        INCLUDE "inflate.asm"
+        INCLUDE "convert.asm"
 
 code_end:
         IF      code_end > 0BE00h

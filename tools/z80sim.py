@@ -274,7 +274,12 @@ class Z80:
         if func == 0x9A:                                  # F_OPEN
             name = cstr(self.ix).upper()
             if self.b & 1 and name in vfs:
-                h = len(m.handles) + 1
+                h = max(m.handles, default=0) + 1
+                m.handles[h] = [name, 0]
+                self.a = h
+            elif self.b & 0x0C:                           # create / truncate for writing
+                vfs[name] = bytearray()
+                h = max(m.handles, default=0) + 1
                 m.handles[h] = [name, 0]
                 self.a = h
             else:
@@ -290,6 +295,24 @@ class Z80:
                     m.wr(self.ix + i, data[hd[1] + i])
                 hd[1] += n
                 self.set_bc(n)
+        elif func == 0x9E:                                # F_WRITE
+            hd = m.handles.get(self.a)
+            if not hd:
+                ok = False
+            else:
+                data = vfs[hd[0]]
+                if not isinstance(data, bytearray):
+                    data = vfs[hd[0]] = bytearray(data)
+                n = self.bc()
+                chunk = bytes(m.rd(self.ix + i) for i in range(n))
+                data[hd[1]:hd[1] + n] = chunk
+                hd[1] += n
+        elif func == 0x9F:                                # F_SEEK (BCDE, L=0 absolute)
+            hd = m.handles.get(self.a)
+            if not hd or self.l != 0:
+                ok = False
+            else:
+                hd[1] = (self.bc() << 16) | self.de()
         elif func == 0x9B:                                # F_CLOSE
             m.handles.pop(self.a, None)
         elif func == 0xAD:                                # F_UNLINK

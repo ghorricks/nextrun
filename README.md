@@ -1,8 +1,8 @@
 # Next-Run — milestone 2: arcade road, hills, full screen (online updates)
 
 A ZX Spectrum Next engine that drives OutRun's real tracks, read from **your own**
-OutRun revision B ROM set. Like CannonBall, the engine contains no Sega data: a
-converter on your PC reads the ROMs and writes the .nex.
+OutRun revision B ROM set. Like CannonBall, the engine contains no Sega data: it reads
+your ROM zip on the Next itself and makes its data file there. No PC is needed.
 
 ## What milestone 2 does
 
@@ -48,21 +48,18 @@ Speed is shown top left, the build number top centre, and the gear top right.
 
 1. Download the engine, `releases/NextRun_<build>.nex`, and save it on the Next's SD card as
    `NEXTRUN.NEX`. It contains no Sega data.
-2. Make the game data from your own OutRun revision B ROM set (needs Python 3 with Pillow:
-   `pip install pillow`):
+2. Copy your own OutRun revision B ROM zip into the same folder, named `OUTRUN.ZIP`
+   (the MAME `outrun.zip` set; files are found by checksum, so their names don't matter).
+3. Open `NEXTRUN.NEX` from the Browser. On the first run it shows `PREPARING GAME DATA nn%`
+   while it reads the zip and writes `NEXTRUN.DAT` (once only; roughly a minute). Later runs
+   load NEXTRUN.DAT straight away. Needs a 1MB Next.
 
-   ```
-   python3 tools/nextrun_convert.py path/to/outrun.zip          # -> NEXTRUN.DAT
-   python3 tools/nextrun_convert.py path/to/outrun.zip --preview 1
-   ```
+When a new build changes the data format, the engine rebuilds NEXTRUN.DAT from OUTRUN.ZIP
+by itself. NEXTRUN.DAT and OUTRUN.ZIP are yours: keep them for your own use and never commit
+them here. The current data format is 3.
 
-   The ROM set can be a zip or a folder, with MAME-style names. Checksums are verified.
-3. Copy `NEXTRUN.DAT` into the same folder as `NEXTRUN.NEX`, then open `NEXTRUN.NEX` from the
-   Browser. It needs a Next with at least 768K.
-
-NEXTRUN.DAT is made from your ROMs: tracks, colours, road graphics and the car. Keep it for
-your own use and never commit it here. The current data format is 2.
-If the engine says the data is for another build, rerun the converter.
+The PC converter still exists for development and makes an identical file:
+`python3 tools/nextrun_convert.py path/to/outrun.zip` (add `--preview 1` for a picture).
 
 ## Online updates
 

@@ -128,22 +128,32 @@ ld_loop:
         ld      hl, s_blank
         jp      message
 ld_old:
-        ld      a, (fh)
-        call    f_close
-        ld      hl, s_datold
-        jr      ld_stop
 ld_bad:
         ld      a, (fh)
         call    f_close
-        ld      hl, s_datbad
-        jr      ld_stop
 ld_missing:
-        ld      hl, s_datmiss
+        ; (re)build NEXTRUN.DAT from the player's OUTRUN.ZIP, once
+        ld      hl, s_datbad
+        ld      a, (ld_built)
+        or      a
+        jr      nz, ld_stop
+        inc     a
+        ld      (ld_built), a
+        ld      (msg_a_only), a         ; screen B's memory is used while building
+        call    build_data
+        ld      a, 0
+        ld      (msg_a_only), a
+        jr      c, ld_halt
+        call    clear_layer2
+        call    draw_build
+        jp      load_data
 ld_stop:
         call    message
 ld_halt:
         jr      ld_halt                 ; nothing to play without the data
 
+ld_built    DB 0
+msg_a_only  DB 0
 ld_page     DB 0
 ld_count    DB 0
 fh          DB 0
@@ -433,8 +443,10 @@ message:
         push    af
         ld      a, L2_BANK_A
         call    msg_one
+        ld      a, (msg_a_only)
+        or      a
         ld      a, L2_BANK_B
-        call    msg_one
+        call    z, msg_one
         pop     af
         ld      (back_bank), a
         jp      rom_in
@@ -485,9 +497,7 @@ s_part0     DB "&part=0", 0
 s_ftmp      DB " -f NEXTRUN.TMP", 0
 s_fnew      DB " -f NEXTRUN.NEW", 0
 s_loading   DB "LOADING NEXTRUN.DAT", 0
-s_datmiss   DB "NEXTRUN.DAT NOT FOUND - MAKE IT WITH THE CONVERTER", 0
-s_datold    DB "NEXTRUN.DAT IS FOR ANOTHER BUILD - RERUN THE CONVERTER", 0
-s_datbad    DB "NEXTRUN.DAT IS DAMAGED - RERUN THE CONVERTER", 0
+s_datbad    DB "NEXTRUN.DAT COULD NOT BE MADE OR READ", 0
 s_checking  DB "CHECKING FOR UPDATES...", 0
 s_offline   DB "NO UPDATE CHECK - OFFLINE", 0
 s_upd       DB "UPDATE TO "

@@ -42,7 +42,7 @@ def sprites():
 m.keys[0xFB] = 1                     # accelerate
 run(2_500_000)
 info = page(93)
-npat = info[0x1F0]
+npat = info[0x2F0]
 pats = page(91) + page(92)
 print("patterns loaded match NEXTRUN.DAT:", bytes(m.spr_pat[:npat * 128]) == pats[:npat * 128], f"({npat})")
 pal_ok = all(m.spr_pal[k] == (info[k * 2] << 1 | (info[k * 2 + 1] & 1)) for k in range(96))

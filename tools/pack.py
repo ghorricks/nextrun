@@ -10,7 +10,7 @@ import struct
 import romdata
 
 PAGE = 0x2000
-DATA_FMT = 2                          # NEXTRUN.DAT format; the engine refuses other versions
+DATA_FMT = 3                          # NEXTRUN.DAT format; the engine refuses other versions
 DATA_FIRST, DATA_LAST = 40, 93
 CAR_PAGE0, CAR_INFO_PAGE = 91, 93
 HEIGHT_PAGE, COLOUR_PAGE, RUNS_PAGE, STAGE_PAGE0 = 40, 42, 44, 46
@@ -75,6 +75,21 @@ def runs_pages(roadrom):
     return [bytes(out[:PAGE]), bytes(out[PAGE:])]
 
 
+def curvature(curves):
+    """Signed bend strength per road position from the stage's curve table (position,
+    curve, type: 1 straight, 2 right, 3 left). Smaller curve values are sharper bends.
+    Integer only, so the Next's own converter gets the same bytes."""
+    out = []
+    k, cur = 0, 0
+    for pos in range(CURV_LEN):
+        while k < len(curves) and curves[k][0] <= pos:
+            _, c, t = curves[k]
+            cur = 0 if t == 1 or c <= 0 else min(127, 2070 // c) * (1 if t == 2 else -1)
+            k += 1
+        out.append(cur)
+    return out
+
+
 def stage_pages(rom0, rom1, i):
     lvl = romdata.derive(romdata.read_stage(rom0, rom1, i))
     info = bytearray(PAGE)
@@ -96,8 +111,7 @@ def stage_pages(rom0, rom1, i):
     info[I_NWH] = len(wh)
     for k, (p, f, v, c) in enumerate(wh):
         struct.pack_into("<hhhh", info, I_WH + k * 8, p, f, v, c)
-    curv = [max(-127, min(127, round(c * 2048))) for c in lvl["curvature"]]
-    curv = (curv + [0] * CURV_LEN)[:CURV_LEN]
+    curv = curvature(lvl["curves"])
     info[I_CURV:I_CURV + CURV_LEN] = bytes(v & 0xFF for v in curv)
     path = bytearray(2 * PAGE)
     pb = lvl["path_bytes"]

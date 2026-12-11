@@ -128,6 +128,6 @@ def car_pages(rom_path, rom0):
             y = rom0.r16(base + k * 4 + 2)
             struct.pack_into("<hh", info, 0x180 + t * 96 + k * 4, x, y)
     assert len(patterns) <= 128, f"{len(patterns)} sprite patterns"
-    info[0x1F0] = len(patterns)
+    info[0x2F0] = len(patterns)       # after the passenger offsets (0x180-0x23F)
     pat = b"".join(patterns).ljust(0x4000, b"\0")
     return [pat[:0x2000], pat[0x2000:]], bytes(info), report
