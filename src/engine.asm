@@ -125,6 +125,7 @@ vb_rate         DB 50
 game_on         DB 0
 lock_n          DB 0                    ; frame-rate lock: 0 off, 2 or 3 refreshes per frame (key L)
 lock_old        DB 0
+mark_old        DB 0
 lock_mark       DB 0
 hud_sig_a       DS 5                    ; HUD last drawn in each buffer: speed, gear, fps, lock
 hud_sig_b       DS 5                    ; 1 once IM2 is set up and interrupts are on
@@ -255,6 +256,7 @@ no_dma:
         ld      i, a
         im      2
         call    start_stage
+        call    draw_build              ; the loading messages share the bottom band
         ld      a, 1
         ld      (game_on), a
         ei
@@ -937,7 +939,7 @@ stage_pal:
         NREGA   44h
         ret
 
-; draw_build: build label centred in the top letterbox (rows 4..10) of both screens
+; draw_build: build label centred in the bottom letterbox (rows 245..251) of both screens
 draw_build:
         ld      a, 18                   ; screen A first 8K page
         call    db_screen
@@ -950,7 +952,7 @@ db_screen:
 db_col:
         push    bc
         push    hl
-        ; page = base + x >> 5, address = (x & 31) << 8 + 4
+        ; page = base + x >> 5, address = (x & 31) << 8 + 245
         ld      a, e
         and     0E0h
         or      d
@@ -964,7 +966,7 @@ db_col:
         ld      a, e
         and     1Fh
         ld      h, a
-        ld      l, 4
+        ld      l, 245
         pop     bc                      ; BC = bitmap pointer
         push    bc
         ld      a, (bc)
@@ -1282,6 +1284,19 @@ up_l2:
 up_l3:
         ld      (lock_n), a
 up_nl:
+        ld      a, (controls)           ; M toggles the markings on double road
+        and     40h
+        ld      hl, mark_old
+        ld      b, (hl)
+        ld      (hl), a
+        jr      z, up_nm
+        ld      a, b
+        or      a
+        jr      nz, up_nm
+        ld      a, (mark_off)
+        xor     1
+        ld      (mark_off), a
+up_nm:
         ; next stage on a new press of N
         ld      a, (controls)
         and     20h
@@ -1416,6 +1431,11 @@ read_controls:
         jr      z, $+4
         set     4, c
 rc_done:
+        ld      a, 7Fh                  ; M: markings where both roads show
+        in      a, (0FEh)
+        bit     2, a
+        jr      nz, $+4
+        set     6, c
         ld      a, 0BFh                 ; L: frame-rate lock
         in      a, (0FEh)
         bit     1, a

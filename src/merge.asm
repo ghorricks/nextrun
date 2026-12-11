@@ -40,6 +40,14 @@ rl_mergex:
         call    mx_copy
         ld      ix, st0
         call    mx_copy
+        ld      a, (mark_off)       ; plain surfaces: no markings where both roads show
+        or      a
+        jr      z, mx_marks
+        ld      ix, st1
+        call    mx_plain
+        ld      ix, st0
+        jp      mx_plain
+mx_marks:
         ; 3. road 1's surface (0) and centre (7) runs
         ld      ix, st1
         ld      a, 1
@@ -272,6 +280,117 @@ mr_skip:
 mr_done:
         pop     bc
         ret
+
+; mx_plain: road IX's surface as one fill, from its first surface run (value 0) to the
+; end of its last, in the road's surface colour (covers markings and the other road)
+mx_plain:
+        ld      iy, (run_base)
+        ld      a, (iy+4)
+        or      a
+        ret     z
+        ld      b, a                    ; n
+        ld      c, 0
+        ld      d, 0FFh                 ; first surface run
+mp_l:
+        push    iy
+        pop     hl
+        ld      a, c
+        add     a, 5
+        ld      e, a
+        ld      a, d
+        ld      d, 0
+        add     hl, de
+        ld      d, a
+        ld      a, (hl)
+        and     7
+        jr      nz, mp_n
+        ld      a, d
+        inc     a
+        jr      nz, mp_f
+        ld      d, c                    ; first
+mp_f:
+        ld      e, c                    ; last so far
+        ld      a, e
+        ld      (mp_last), a
+mp_n:
+        inc     c
+        ld      a, c
+        cp      b
+        jr      nz, mp_l
+        ld      a, d
+        inc     a
+        ret     z                       ; no surface on this line
+        ; x0 = x[first]
+        ld      a, d
+        call    mp_x
+        push    hl
+        ; x1 = last + 1 < n ? x[last + 1] : hi
+        ld      a, (mp_last)
+        inc     a
+        cp      b
+        jr      nz, mp_x1
+        ld      l, (iy+2)
+        ld      h, (iy+3)
+        jr      mp_x2
+mp_x1:
+        call    mp_x
+mp_x2:
+        ld      e, (ix+5)
+        ld      d, (ix+6)
+        or      a
+        sbc     hl, de                  ; x1 on screen
+        ex      (sp), hl
+        or      a
+        sbc     hl, de
+        ex      de, hl                  ; DE = x0
+        pop     hl                      ; HL = x1
+        bit     7, h
+        ret     nz
+        ld      a, h
+        or      l
+        ret     z
+        bit     7, d
+        jr      z, mp_c0
+        ld      de, 0
+mp_c0:
+        push    hl
+        ld      hl, 319
+        or      a
+        sbc     hl, de
+        pop     hl
+        ret     c                       ; x0 > 319
+        push    hl
+        ld      bc, 321
+        or      a
+        sbc     hl, bc
+        pop     hl
+        jr      c, mp_c1
+        ld      hl, 320
+mp_c1:
+        or      a
+        sbc     hl, de
+        ret     z
+        ret     c
+        ld      b, h
+        ld      c, l
+        ld      a, (col0)
+        ld      (mr_col), a
+        jp      mr_dma
+mp_x:                                   ; HL = x[A] of the run record IY
+        push    iy
+        pop     hl
+        add     a, a
+        add     a, 20
+        ld      e, a
+        ld      d, 0
+        add     hl, de
+        ld      a, (hl)
+        inc     hl
+        ld      h, (hl)
+        ld      l, a
+        ret
+mp_last DB      0
+mark_off DB     1                       ; 1: plain road where both roads show (key M)
 
 ; mr_dma: blitter fill of BC pixels from x = DE in colour mr_col
 mr_dma:
