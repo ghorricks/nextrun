@@ -1,0 +1,134 @@
+"""Pack data read from the user's ROMs into 8K pages for the Next engine (milestone 2).
+
+Page map (8K page numbers):
+  40-41  HEIGHT   height block table (window 0xC000) + height blocks (rom1 0x258E..)
+  42-43  COLOURS  32 slices x 512 bytes: low nibble road colour bits, high nibble ground index
+  44-45  RUNS     256 road ROM lines x 64 bytes: lo, hi, n, values, run starts
+  46+3k  STAGE k  info page, then two pages of road path (big-endian, as in the ROM)
+"""
+import struct
+import romdata
+
+PAGE = 0x2000
+DATA_FMT = 1                          # NEXTRUN.DAT format; the engine refuses other versions
+DATA_FIRST, DATA_LAST = 40, 90
+HEIGHT_PAGE, COLOUR_PAGE, RUNS_PAGE, STAGE_PAGE0 = 40, 42, 44, 46
+HM_LO, HM_HI = 0x258E, 0x4530
+HM_WIN = 0xC000
+HM_BLOCKS = 0x200                     # blocks start 0x200 into the window
+NUM_HEIGHT = 218
+
+# stage info page offsets
+I_PAL, I_GND, I_SKY, I_WIDTH, I_NWH, I_WH, I_CURV = 0x10, 0x30, 0x50, 0xD0, 0xD2, 0x100, 0x400
+CURV_LEN = 0x79C + 320
+
+
+def q9(c):
+    return tuple(min(7, round(v * 7 / 255)) for v in c)
+
+
+def nreg9(c):
+    r, g, b = q9(c)
+    return bytes([(r << 5) | (g << 2) | (b >> 1), b & 1])
+
+
+def height_pages(rom1):
+    win = bytearray(2 * PAGE)
+    for k in range(NUM_HEIGHT):
+        a = rom1.r32(romdata.ROAD_HEIGHT_LOOKUP + k * 4)
+        w = HM_WIN + HM_BLOCKS + (a - HM_LO) if HM_LO <= a < HM_HI else 0
+        struct.pack_into("<H", win, k * 2, w)
+    win[HM_BLOCKS:HM_BLOCKS + (HM_HI - HM_LO)] = rom1.b[HM_LO:HM_HI]
+    return [bytes(win[:PAGE]), bytes(win[PAGE:])]
+
+
+def colour_pages(rom1):
+    out = bytearray(2 * PAGE)
+    for f in range(32):
+        for s in range(512):
+            v = rom1.r16(0x109EE + (f << 10) + s * 2, signed=False)
+            out[f * 512 + s] = (v & 0x0F) | (((v >> 8) & 0x0F) << 4)
+    return [bytes(out[:PAGE]), bytes(out[PAGE:])]
+
+
+def runs_pages(roadrom):
+    """Per road ROM line, 64 bytes: lo (word), hi (word), n (byte), values[n] at +5,
+    run starts x[n] (words) at +20. Columns outside lo..hi are exterior (value 3)."""
+    out = bytearray(2 * PAGE)
+    for r, row in enumerate(roadrom):
+        inside = [x for x in range(512) if row[x] != 3]
+        base = r * 64
+        if not inside:
+            struct.pack_into("<HHB", out, base, 0, 0, 0)
+            continue
+        lo, hi = inside[0], inside[-1] + 1
+        runs = [(lo, row[lo])]
+        for x in range(lo + 1, hi):
+            if row[x] != row[x - 1]:
+                runs.append((x, row[x]))
+        assert len(runs) <= 14, f"road line {r}: {len(runs)} runs"
+        struct.pack_into("<HHB", out, base, lo, hi, len(runs))
+        for k, (x, v) in enumerate(runs):
+            out[base + 5 + k] = v
+            struct.pack_into("<H", out, base + 20 + k * 2, x)
+    return [bytes(out[:PAGE]), bytes(out[PAGE:])]
+
+
+def stage_pages(rom0, rom1, i):
+    lvl = romdata.derive(romdata.read_stage(rom0, rom1, i))
+    info = bytearray(PAGE)
+    info[0:4] = b"NRS2"
+    pal = bytearray()
+    rp = lvl["road_pal"]
+    for name in ("road", "stripe", "side", "centre"):
+        for c in rp[name]:
+            pal += nreg9(c)
+    info[I_PAL:I_PAL + 16] = pal
+    info[I_PAL + 16:I_PAL + 32] = pal            # road 1 uses the same colours here
+    for k, c in enumerate(lvl["ground"]):
+        info[I_GND + k * 2:I_GND + k * 2 + 2] = nreg9(c)
+    for k, c in enumerate(lvl["sky"]):
+        info[I_SKY + k * 2:I_SKY + k * 2 + 2] = nreg9(c)
+    w0 = 0x1C2 if i == 0 else 0
+    struct.pack_into("<H", info, I_WIDTH, w0)
+    wh = lvl["width_height"]
+    info[I_NWH] = len(wh)
+    for k, (p, f, v, c) in enumerate(wh):
+        struct.pack_into("<hhhh", info, I_WH + k * 8, p, f, v, c)
+    curv = [max(-127, min(127, round(c * 2048))) for c in lvl["curvature"]]
+    curv = (curv + [0] * CURV_LEN)[:CURV_LEN]
+    info[I_CURV:I_CURV + CURV_LEN] = bytes(v & 0xFF for v in curv)
+    path = bytearray(2 * PAGE)
+    pb = lvl["path_bytes"]
+    path[:len(pb)] = pb
+    return [bytes(info), bytes(path[:PAGE]), bytes(path[PAGE:])], lvl
+
+
+def write_dat(pages, path):
+    """NEXTRUN.DAT: 16-byte header ("NRDAT", format, first page, count) then the 8K pages."""
+    n = DATA_LAST - DATA_FIRST + 1
+    hdr = bytearray(16)
+    hdr[0:5] = b"NRDAT"
+    hdr[5], hdr[6], hdr[7] = DATA_FMT, DATA_FIRST, n
+    with open(path, "wb") as f:
+        f.write(hdr)
+        for pg in range(DATA_FIRST, DATA_LAST + 1):
+            f.write(pages.get(pg, bytes(PAGE)))
+
+
+def all_pages(rom_path):
+    rom0, rom1 = romdata.load(rom_path)
+    pages = {}
+    for k, p in enumerate(height_pages(rom1)):
+        pages[HEIGHT_PAGE + k] = p
+    for k, p in enumerate(colour_pages(rom1)):
+        pages[COLOUR_PAGE + k] = p
+    for k, p in enumerate(runs_pages(romdata.load_road_rom(rom_path))):
+        pages[RUNS_PAGE + k] = p
+    levels = []
+    for i in range(15):
+        ps, lvl = stage_pages(rom0, rom1, i)
+        for k, p in enumerate(ps):
+            pages[STAGE_PAGE0 + i * 3 + k] = p
+        levels.append(lvl)
+    return pages, levels, rom0, rom1

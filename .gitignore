@@ -1,0 +1,7 @@
+# Anything made from the ROMs stays local
+*.DAT
+*.dat
+build/
+preview/
+*.zip
+__pycache__/
