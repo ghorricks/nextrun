@@ -80,6 +80,7 @@ mv_g:
 
 ; update_road: width / height lookup events (OInitEngine::update_road)
 update_road:
+        call    check_split             ; end of stage: the road split
         ld      a, (wh_offset)
         ld      hl, nwh
         cp      (hl)

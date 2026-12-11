@@ -111,7 +111,10 @@ ld_loop:
         cp      STAGE_PAGE0             ; start_stage loads the one it needs
         jr      c, ld_pg
         cp      CAR_PAGE0
-        jr      nc, ld_pg
+        jr      c, ld_st
+        cp      SPLIT_PAGE              ; the split section: also loaded on demand
+        jr      c, ld_pg
+ld_st:
         ld      a, STAGE_PAGE0
 ld_pg:
         NREGA   57h
@@ -161,20 +164,22 @@ ld_halt:
 ; load_stage: the 3 pages of stage (stage) from NEXTRUN.DAT into pages 46-48
 ; (file offset 16 + (6 + stage * 3) * 8K). Interrupts off while the OS works.
 load_stage:
+        ld      a, (stage)
+        ld      b, a
+        add     a, a
+        add     a, b
+        add     a, 6                    ; the stage's first page in the file
+; load_block: 3 pages of NEXTRUN.DAT from file page A (0 = page 40) into 46-48
+load_block:
+        ld      (lb_index), a
         di
         ld      ix, fn_dat
         call    f_open_r
         jr      c, ls_fail
         ld      (fh), a
-        ld      a, (stage)
+        ld      a, (lb_index)
         ld      l, a
-        ld      h, 0
-        ld      d, h
-        ld      e, l
-        add     hl, hl
-        add     hl, de                  ; stage * 3
-        ld      de, 6
-        add     hl, de                  ; page index (< 256)
+        ld      h, 0                    ; page index (< 256)
         ld      a, l                    ; offset = index * 2000h + 16 = (index >> 3) : (index & 7) << 5 : 0 : 16
         rrca
         rrca
@@ -216,6 +221,7 @@ ls_close:
 ls_fail:
         jp      ints_back
 
+lb_index    DB 0
 ld_built    DB 0
 msg_a_only  DB 0
 ld_page     DB 0

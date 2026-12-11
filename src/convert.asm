@@ -13,7 +13,7 @@ PG_ROM0     EQU 72
 PG_ROAD     EQU 88
 PG_SPR      EQU 92
 PG_OUT      EQU 33
-DAT_PAGES   EQU 55
+DAT_PAGES   EQU 58
 PG_PATS     EQU 36                      ; car patterns built here (3 pages: 36-38)
 
 ; tables live in the input-buffer page (slot 7) while inflating
@@ -652,6 +652,18 @@ wd_st:
         ldir
         call    out_write
         ret     c
+        ; the stage-end split section: info page, 2 path pages
+        call    b_split_info
+        call    out_write
+        ret     c
+        xor     a
+        call    b_split_path
+        call    out_write
+        ret     c
+        ld      a, 1
+        call    b_split_path
+        call    out_write
+        ret     c
         call    map_std
         ld      a, (dfh)
         call    f_close
@@ -1115,6 +1127,7 @@ b_stage_info:
         ld      hl, 01C2h
         ld      (0E0D0h), hl
 si_w0:
+si_whc:
         ; width/height list
         ld      a, 28
         call    si_field                ; DE:HL = list address
@@ -1398,6 +1411,7 @@ b_stage_path:
         ld      e, 0
         call    r1_32                   ; path address DE:HL
         pop     af
+bp_from:
         ld      bc, 2000h
         or      a
         jr      z, bp_go
@@ -1425,6 +1439,34 @@ bp_l:
         or      c
         jr      nz, bp_l
         ret
+
+; b_split_info: the split section's info page ("NRSP": width/height list and
+; curvature). Its table (1DFA4h) has curves at +0 and width/height at +4, i.e. a
+; stage table's +24 / +28: point si_st 24 bytes before it and share the code.
+b_split_info:
+        call    out_clear
+        ld      a, 'N'
+        ld      (0E000h), a
+        ld      a, 'R'
+        ld      (0E001h), a
+        ld      a, 'S'
+        ld      (0E002h), a
+        ld      a, 'P'
+        ld      (0E003h), a
+        ld      hl, 0DFA4h - 24
+        ld      (si_st), hl
+        ld      a, 1
+        ld      (si_st+2), a
+        jp      si_whc
+
+; b_split_path: A = 0/1, path pages from ROAD_DATA_SPLIT (rom1 3A33Eh)
+b_split_path:
+        push    af
+        call    out_clear
+        ld      hl, 0A33Eh
+        ld      e, 3
+        pop     af
+        jp      bp_from
 
 si_st       DS 3
 si_a        DS 3

@@ -10,8 +10,8 @@ import struct
 import romdata
 
 PAGE = 0x2000
-DATA_FMT = 5                          # NEXTRUN.DAT format; the engine refuses other versions
-DATA_FIRST, DATA_LAST = 40, 94
+DATA_FMT = 6                          # NEXTRUN.DAT format; the engine refuses other versions
+DATA_FIRST, DATA_LAST = 40, 97
 CAR_PAGE0, CAR_INFO_PAGE = 91, 94
 HEIGHT_PAGE, COLOUR_PAGE, RUNS_PAGE, STAGE_PAGE0 = 40, 42, 44, 46
 HM_LO, HM_HI = 0x258E, 0x4530
@@ -119,6 +119,25 @@ def stage_pages(rom0, rom1, i):
     return [bytes(info), bytes(path[:PAGE]), bytes(path[PAGE:])], lvl
 
 
+SPLIT_PAGE0 = 95                 # split section: info + 2 path pages (loaded on demand)
+
+
+def split_pages(rom0, rom1):
+    lvl = romdata.read_split(rom0, rom1)
+    info = bytearray(PAGE)
+    info[0:4] = b"NRSP"
+    wh = lvl["width_height"]
+    info[I_NWH] = len(wh)
+    for k, (p, f, v, c) in enumerate(wh):
+        struct.pack_into("<hhhh", info, I_WH + k * 8, p, f, v, c)
+    curv = curvature(lvl["curves"])
+    info[I_CURV:I_CURV + CURV_LEN] = bytes(v & 0xFF for v in curv)
+    path = bytearray(2 * PAGE)
+    pb = lvl["path_bytes"]
+    path[:len(pb)] = pb
+    return [bytes(info), bytes(path[:PAGE]), bytes(path[PAGE:])], lvl
+
+
 def write_dat(pages, path):
     """NEXTRUN.DAT: 16-byte header ("NRDAT", format, first page, count) then the 8K pages."""
     n = DATA_LAST - DATA_FIRST + 1
@@ -151,4 +170,7 @@ def all_pages(rom_path):
         for k, p in enumerate(ps):
             pages[STAGE_PAGE0 + i * 3 + k] = p
         levels.append(lvl)
+    sp, _ = split_pages(rom0, rom1)
+    for k, pg in enumerate(sp):
+        pages[SPLIT_PAGE0 + k] = pg
     return pages, levels, rom0, rom1

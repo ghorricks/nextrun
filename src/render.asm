@@ -207,9 +207,18 @@ hs_add:
         rr      l
         sra     h
         rr      l
+        ld      a, (hs_inv)             ; road 1 mirrored (split): car part - path part
+        or      a
+        jr      nz, hs_sub
         add     hl, de
         ret
+hs_sub:
+        ex      de, hl
+        or      a
+        sbc     hl, de
+        ret
 hs_rx   DW      0
+hs_inv  DB      0
 
 ; road_line: draw arcade line (ry) for road ROM line select (rsel)
 road_line:
@@ -276,6 +285,8 @@ rv_ok:
         ld      a, (hl)
         ld      (rl_n), a
         ; hs for both roads, and each road's screen span [lo - hs, hi - hs)
+        xor     a
+        ld      (hs_inv), a
         ld      de, (co0)
         call    hscroll
         ex      de, hl
@@ -283,6 +294,9 @@ rv_ok:
         or      a
         sbc     hl, de
         ld      (st0+5), hl
+        ld      a, (road_ctrl)          ; modes 1 and 3 mirror road 1
+        and     1
+        ld      (hs_inv), a
         ld      de, (co1)
         call    hscroll
         ex      de, hl
@@ -296,6 +310,9 @@ rv_ok:
         or      a
         jp      z, rl_exterior          ; no road on this ROM line
         ; identical roads (spacing 0): road 0 has priority everywhere
+        ld      a, (road_ctrl)
+        or      a
+        jr      nz, rl_two
         ld      hl, (st0+5)
         ld      de, (st1+5)
         or      a
@@ -314,6 +331,18 @@ rl_two:
         ld      ix, st1
         call    rl_span
         ld      (vis1), a
+        ld      a, (road_ctrl)          ; split: only the kept road
+        cp      2
+        jr      c, rl_both
+        jr      nz, rl_r1
+        xor     a
+        ld      (vis1), a
+        jr      rl_both
+rl_r1:
+        xor     a
+        ld      (vis0), a
+rl_both:
+        ld      a, (vis1)
         ld      b, a
         ld      a, (vis0)
         and     b

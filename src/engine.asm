@@ -856,9 +856,41 @@ ps_y0    DB 0
 ; ---------------------------------------------------------------------------
 ; start_stage: palette, track tables, reset road state
 start_stage:
+        call    off_from_stage          ; pyramid position
+        xor     a
+        ld      (split_state), a
+        ld      (road_ctrl), a
+        ld      (route_upd), a
+        ld      (route_sel), a
         call    load_stage              ; this stage's 3 pages from NEXTRUN.DAT into 46-48
-        NREG    57h, STAGE_PAGE0        ; info page at 0E000h
-        ; Layer 2 palette (9-bit): 0 black, 1-16 road, 32-47 ground, 64-127 sky
+        call    stage_pal
+        ; reset road state
+        ld      hl, road_pos
+        ld      de, road_pos+1
+        ld      bc, vars_end-road_pos-1
+        ld      (hl), 0
+        ldir
+        call    track_in                ; curves and width/height events (after the reset)
+        NREG    57h, STAGE_PAGE0
+        ld      hl, (0E000h+I_WIDTH)
+        ld      (road_width+2), hl
+        ld      (width_old), hl
+        call    neg_hl
+        ld      (car_x), hl             ; start centred on road 1
+        ld      hl, LSTATE_A
+        ld      de, LSTATE_A+1
+        ld      bc, 511
+        ld      (hl), 0FFh
+        ldir
+        ; road heights for the first frame: three road updates, as CannonBall does
+        call    road_tick
+        call    road_tick
+        jp      road_tick
+
+; stage_pal: Layer 2 palette (9-bit) from the stage info page (46):
+; 0 black, 1-16 road, 32-47 ground, 64-127 sky, 255 white
+stage_pal:
+        NREG    57h, STAGE_PAGE0
         NREG    43h, 10h
         NREG    40h, 0
         xor     a
@@ -880,38 +912,7 @@ start_stage:
         NREGA   44h
         ld      a, 1
         NREGA   44h
-        ; width/height events and curvature into work RAM
-        ld      hl, 0E000h+I_WH
-        ld      de, WHLIST
-        ld      bc, 256
-        ldir
-        ld      hl, 0E000h+I_CURV
-        ld      de, CURV
-        ld      bc, ROAD_END+320
-        ldir
-        ; reset road state
-        ld      hl, road_pos
-        ld      de, road_pos+1
-        ld      bc, vars_end-road_pos-1
-        ld      (hl), 0
-        ldir
-        ld      a, (0E000h+I_NWH)       ; (after the reset, which would clear it)
-        ld      (nwh), a
-        ld      hl, (0E000h+I_WIDTH)
-        ld      (road_width+2), hl
-        call    neg_hl
-        ld      (car_x), hl             ; start centred on road 1
-        ld      a, 1
-        ld      (x_first), a
-        ld      hl, LSTATE_A
-        ld      de, LSTATE_A+1
-        ld      bc, 511
-        ld      (hl), 0FFh
-        ldir
-        ; road heights for the first frame: three road updates, as CannonBall does
-        call    road_tick
-        call    road_tick
-        jp      road_tick
+        ret
 
 ; draw_build: build label centred in the top letterbox (rows 4..10) of both screens
 draw_build:
@@ -1237,12 +1238,7 @@ up_rw:
 up_tdone:
         ld      (hl), a
 up_zero:
-        ; end of stage?
-        ld      hl, (road_pos+2)
-        ld      de, ROAD_END
-        or      a
-        sbc     hl, de
-        ret     c
+        ret                             ; (the end of a stage is handled by the split)
 next_stage:
         ld      a, (stage)
         inc     a
@@ -1392,6 +1388,7 @@ ph_nl:
         sbc     hl, de
 ph_nr:
         ld      (car_x), hl
+        call    keep_on_road            ; the car moves with its road as the width changes
         call    car_anim
         ; cornering push: car_x += curv * speed / 1024
         ld      hl, (road_pos+2)
@@ -1542,6 +1539,7 @@ or_yes:
         INCLUDE "inflate.asm"
         INCLUDE "convert.asm"
         INCLUDE "merge.asm"
+        INCLUDE "split.asm"
         INCLUDE "images.asm"
 
 code_end:

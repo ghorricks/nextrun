@@ -24,6 +24,8 @@ PROGRAM_ROMS = {
 # Addresses (revision B / USA), from CannonBall's oaddresses.hpp
 ROAD_SEG_TABLE   = 0xE528
 ROAD_DATA_LOOKUP = 0x1224
+ROAD_SEG_TABLE_SPLIT = 0x1DFA4                      # rom0: the stage-end split section (no palettes)
+ROAD_DATA_SPLIT = 0x3A33E                           # rom1: its CPU1 path
 PAL_SKY_TABLE    = 0x17590
 PAL_GND_TABLE    = 0x17350
 ROAD_END         = 0x79C    # stage length in road positions
@@ -210,4 +212,30 @@ def derive(lvl):
             cur = max(target, cur - rate)
         width.append(cur)
     lvl["heading"], lvl["curvature"], lvl["width"] = heads, curv, width
+    return lvl
+
+
+def read_split(rom0, rom1):
+    """The road split section shown at the end of stages 1-4 (curves, width/height, path)."""
+    lvl = {"index": -1, "id": "split"}
+    ca = rom0.r32(ROAD_SEG_TABLE_SPLIT + 0)
+    curves = []
+    while True:
+        p = rom0.r16(ca)
+        if p == -1 or len(curves) > 200:
+            break
+        curves.append((p, rom0.r16(ca + 2), rom0.r16(ca + 4)))
+        ca += 6
+    lvl["curves"] = curves
+    wa = rom0.r32(ROAD_SEG_TABLE_SPLIT + 4)
+    wh = []
+    while len(wh) < 200:
+        p = rom0.r16(wa)
+        if p == -1 or (wh and p < wh[-1][0]):
+            break
+        wh.append((p, rom0.r16(wa + 2), rom0.r16(wa + 4), rom0.r16(wa + 6)))
+        wa += 8
+    lvl["width_height"] = wh
+    pa = ROAD_DATA_SPLIT
+    lvl["path_bytes"] = bytes(rom1.b[pa:pa + ROAD_END_CPU1 * 4 + 16])
     return lvl
