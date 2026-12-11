@@ -98,10 +98,60 @@ rn_next:
         NREG    51h, 0FFh
         ret
 
-; copy the 512-byte colour slice for pos_fine & 31 into COLSLICE
-copy_colours:
+; stripe_phase: the colour slice (road markings and ground bands) follows the road
+; position, sped up with the car: x1 at rest to x2 at top speed (294), at most 12 of
+; the 32-step cycle per frame so it can't strobe. A = slice 0-31.
+stripe_phase:
         ld      a, (pos_fine)
+        ld      hl, sp_last
+        ld      b, (hl)
+        ld      (hl), a
+        sub     b                       ; d: steps moved since the last frame
+        cp      40
+        jr      c, sp_d
+        xor     a                       ; (a jump: new stage)
+sp_d:
+        ld      c, a
+        ld      d, a
+        ld      a, (speed)
+        ld      e, a
+        MULDE                           ; d * (speed & 255)
+        ld      a, (speed+1)
+        or      a
+        jr      z, sp_lo
+        ld      a, d
+        add     a, c                    ; + d * 256
+        ld      d, a
+sp_lo:
+        ex      de, hl                  ; d * speed (<= 40 * 294)
+        ld      d, h
+        ld      e, l
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        or      a
+        sbc     hl, de                  ; * 7
+        ld      a, h
+        rrca
+        rrca
+        rrca
+        and     1Fh                     ; >> 11: about d * speed / 294
+        add     a, c
+        cp      13
+        jr      c, sp_cap
+        ld      a, 12
+sp_cap:
+        ld      hl, sp_ph
+        add     a, (hl)
+        ld      (hl), a
         and     1Fh
+        ret
+sp_last DB      0
+sp_ph   DB      0
+
+; copy the 512-byte colour slice (stripe_phase) into COLSLICE
+copy_colours:
+        call    stripe_phase            ; A = colour slice 0-31
         ld      b, a
         srl     a
         srl     a
@@ -748,7 +798,8 @@ dma_frame:
 dma_setup:
         DB      83h, 0C3h               ; stop, reset
         DB      05h                     ; WR0: A -> B
-        DB      14h, 10h                ; WR1, WR2: memory, incrementing
+        DB      54h, 02h                ; WR1: memory, incrementing, 2-cycle timing
+        DB      50h, 02h                ; WR2: the same
         DB      82h                     ; WR5: stop at the end
         DB      0DFh, 0Bh               ; physical, 2D, fill
         DB      0E3h, 1, 0              ; row length 1

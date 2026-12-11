@@ -213,11 +213,81 @@ bi_off      DW 0
 bi_cmap     DS 8
 
 ; ---------------------------------------------------------------------------
-; rl_fast: draw the current line (both roads apart or identical) with the blitter.
+; rl_fast: draw the current line (both roads apart or identical) with the blitter:
+; exterior up to road 0, road 0's strip, exterior up to road 1, road 1's strip, exterior
+; to the end. Every pixel written once (the strips hold no exterior: checked when built).
 ; In: rl_var (0-2), vis0 / vis1, st0 / st1 spans, rsel, em_row's row.
 rl_fast:
-        ; whole line: exterior colour
-        ld      hl, (dma_base)          ; x = 0
+        ld      hl, (rsel)              ; strip offset of this ROM line
+        srl     h
+        rr      l
+        add     hl, hl
+        ld      de, IMGOFF
+        add     hl, de
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        ld      (rf_off), de
+        ld      hl, 0
+        ld      (rf_x), hl
+        ld      a, (vis0)
+        or      a
+        ld      ix, st0
+        call    nz, rf_road
+        ld      a, (vis1)
+        or      a
+        ld      ix, st1
+        call    nz, rf_road
+        ld      hl, 320
+        jp      rf_fill_to
+rf_off  DW      0
+rf_x    DW      0
+
+; rf_road: road IX: exterior from rf_x to its visible start, then its strip
+rf_road:
+        ld      l, (ix+7)
+        ld      h, (ix+8)               ; start
+        ld      (ic_start), hl
+        ld      de, (rf_x)              ; visible start = max(start, rf_x)
+        call    cmps                    ; start < rf_x ?
+        jr      nc, rr_s
+        ex      de, hl
+rr_s:
+        ld      (ic_cs), hl
+        ld      l, (ix+9)
+        ld      h, (ix+10)              ; end
+        ld      de, 320
+        call    cmps                    ; end < 320 ?
+        jr      c, rr_e
+        ex      de, hl
+rr_e:
+        ld      (ic_ce), hl
+        ld      de, (ic_cs)
+        call    cmps                    ; end < start: nothing visible
+        ret     c
+        or      a
+        sbc     hl, de
+        ret     z
+        ld      (ic_n), hl
+        ex      de, hl                  ; HL = visible start
+        call    rf_fill_to              ; exterior up to it
+        call    img_copy
+        ld      hl, (ic_ce)
+        ld      (rf_x), hl
+        ret
+
+; rf_fill_to: exterior colour over [rf_x, HL); rf_x = HL
+rf_fill_to:
+        ld      de, (rf_x)
+        ld      (rf_x), hl
+        or      a
+        sbc     hl, de                  ; count
+        ret     z
+        ret     c
+        ld      b, h
+        ld      c, l
+        ld      hl, (dma_base)
+        add     hl, de                  ; H = bits 23:16, L = bits 15:8 of the column
         ld      a, 0DFh                 ; physical, 2D, fill
         out     (6Bh), a
         ld      a, 0Bh
@@ -226,11 +296,11 @@ rl_fast:
         out     (6Bh), a
         ld      a, (col0+3)
         out     (6Bh), a
-        ld      a, 0E7h                 ; 320 rows (columns)
+        ld      a, 0E7h
         out     (6Bh), a
-        ld      a, 40h
+        ld      a, c
         out     (6Bh), a
-        ld      a, 01h
+        ld      a, b
         out     (6Bh), a
         ld      a, 0DBh
         out     (6Bh), a
@@ -246,56 +316,10 @@ rl_fast:
         out     (6Bh), a
         ld      a, 87h
         out     (6Bh), a
-        ; strip offset of this ROM line
-        ld      hl, (rsel)
-        srl     h
-        rr      l
-        add     hl, hl
-        ld      de, IMGOFF
-        add     hl, de
-        ld      e, (hl)
-        inc     hl
-        ld      d, (hl)
-        ld      (rf_off), de
-        ld      a, (vis0)
-        or      a
-        ld      ix, st0
-        call    nz, img_copy
-        ld      a, (vis1)
-        or      a
-        ld      ix, st1
-        call    nz, img_copy
         ret
-rf_off  DW      0
 
-; img_copy: transparent copy of the strip for road IX: screen [max(start, 0),
-; min(end, 320)) from strip byte (that x - start)
+; img_copy: copy ic_n strip bytes, from strip byte (ic_cs - ic_start), to column ic_cs
 img_copy:
-        ld      l, (ix+7)
-        ld      h, (ix+8)               ; start
-        ld      (ic_start), hl
-        bit     7, h
-        jr      z, icp_s
-        ld      hl, 0
-icp_s:
-        ld      (ic_cs), hl
-        ld      l, (ix+9)
-        ld      h, (ix+10)              ; end
-        ld      de, 320
-        push    hl
-        or      a
-        sbc     hl, de
-        pop     hl
-        jr      c, icp_e
-        ex      de, hl                  ; end = 320
-icp_e:
-        ld      de, (ic_cs)
-        or      a
-        sbc     hl, de                  ; length
-        ret     z
-        ret     c
-        ld      (ic_n), hl
-        ; source: A2000h + variant * 10000h + offset + (cs - start)
         ld      hl, (ic_cs)
         ld      de, (ic_start)
         or      a
@@ -308,9 +332,9 @@ icp_e:
         adc     a, IMG_PHYS
         ld      c, a                    ; bits 23:16
         push    hl
-        ld      a, 0DFh                 ; physical, 2D, transparent (colour 0)
+        ld      a, 0DFh                 ; physical, 2D (plain copy)
         out     (6Bh), a
-        ld      a, 07h
+        ld      a, 03h
         out     (6Bh), a
         ld      a, 0E7h
         out     (6Bh), a
@@ -329,8 +353,7 @@ icp_e:
         out     (6Bh), a
         ld      a, h
         out     (6Bh), a
-        ; destination: back buffer + cs * 256 + row
-        ld      hl, (dma_base)
+        ld      hl, (dma_base)          ; destination: back buffer + cs * 256 + row
         ld      de, (ic_cs)
         add     hl, de
         ld      a, 0DBh
@@ -348,6 +371,7 @@ icp_e:
         ld      a, 87h
         out     (6Bh), a
         ret
+ic_ce   DW      0
 ic_start DW     0
 ic_cs   DW      0
 ic_n    DW      0

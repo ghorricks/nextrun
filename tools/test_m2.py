@@ -153,6 +153,7 @@ while frames_checked < FRAMES and budget < 400_000_000:
     elif cpu.pc == PC_FLIP and rd is not None:
         back = v8("back_bank")
         z = layer2(back)
+        rd.pos_fine = (rd.pos_fine & ~31) | (v8("sp_ph") & 31)   # stripes: the engine's sped-up phase
         ref = next_render.render_indices(rd, RUNS)
         # road 1's palette entries 9-16 hold the same colours as road 0's 1-8
         same = lambda c: c - 8 if 9 <= c <= 16 else c

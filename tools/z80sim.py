@@ -55,7 +55,7 @@ class Next:
     # --- nextregs
     # --- zxnDMA / zxnDDMA: only what Next-Run uses (2D fill, physical port B address)
     DMA_FOLLOW = {0xDF: 1, 0xE3: 2, 0xE7: 2, 0xEB: 2, 0xEF: 2, 0xF3: 1, 0xF7: 1, 0xD7: 1,
-                  0xDB: 1, 0xAD: 2, 0x1D: 2}
+                  0xDB: 1, 0xAD: 2, 0x1D: 2, 0x54: 1, 0x50: 1}
 
     def dma_write(self, v):
         d = self.dma

@@ -7,7 +7,7 @@
 ;
 ; Memory:  0000-3FFF Layer 2 window while drawing (2 x 8K pages = 64 columns)
 ;          4000-5BFF unused (ULA off, 5B00 = NextZXOS sysvars)  5C00-7FFF work RAM (bank 5)
-;          8000-BDFF code (bank 2)        BE00 IM2 table, BFBF jump
+;          8000-BEFF code (bank 2), BF00-BFFF start-up stack; IM2 table 7D00h, jump 7E7Eh, game stack below 8000h
 ;          C000-FFFF data windows (height / path / runs / colours / stage info)
 ; Layer 2: 320x256, buffers in 16K banks 9-13 and 14-18.
 ; ---------------------------------------------------------------------------
@@ -155,7 +155,7 @@ cf_end:
         ret
 start:
         di
-        ld      sp, 0C000h              ; start-up stack: BE00-BFFF is free until IM2 is set up
+        ld      sp, 0C000h              ; start-up stack: BF00-BFFF (the code stops at BF00h)
         NREG    07h, 3                  ; 28MHz
         NREG    68h, 80h                ; ULA off
         NREG    15h, 03h                ; sprites on, over border, order S L U
@@ -230,19 +230,19 @@ no_dma:
         call    load_data               ; NEXTRUN.DAT (made from the user's ROMs) into pages 40+
         call    load_car                ; car and passenger sprites from NEXTRUN.DAT
         call    build_images            ; road line images for the blitter
-        ; game stack in bank 5 (7C00-7FFF, always mapped while playing), clear of the code
+        ; game stack and IM2 table in bank 5 (always mapped while playing), clear of the
+        ; code: table 7D00-7E00, jump at 7E7E, stack below 8000h
         ld      sp, 8000h
-        ; IM2
-        ld      hl, 0BE00h
-        ld      de, 0BE01h
+        ld      hl, 7D00h
+        ld      de, 7D01h
         ld      bc, 256
-        ld      (hl), 0BFh
+        ld      (hl), 7Eh
         ldir
         ld      a, 0C3h
-        ld      (0BFBFh), a
+        ld      (7E7Eh), a
         ld      hl, isr
-        ld      (0BFC0h), hl
-        ld      a, 0BEh
+        ld      (7E7Fh), hl
+        ld      a, 7Dh
         ld      i, a
         im      2
         call    start_stage
@@ -1406,7 +1406,7 @@ or_yes:
         INCLUDE "images.asm"
 
 code_end:
-        IF      code_end > 0BE00h
+        IF      code_end > 0BF00h
         .ERROR  code too large
         ENDIF
 
