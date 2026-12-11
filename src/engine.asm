@@ -225,6 +225,7 @@ no_dma:
         call    clear_layer2
         call    draw_build
         call    check_update            ; online: offer a newer engine build
+        call    copy_game               ; in-game road code into bank 5 (after the OS's messages)
         call    load_data               ; NEXTRUN.DAT (made from the user's ROMs) into pages 40+
         call    load_car                ; car and passenger sprites from NEXTRUN.DAT
         call    build_images            ; road line images for the blitter
@@ -1523,18 +1524,42 @@ or_yes:
         ret
 
         INCLUDE "math.asm"
-        INCLUDE "road.asm"
-        INCLUDE "render.asm"
         INCLUDE "tables2.inc"
         INCLUDE "build.inc"
         INCLUDE "system.asm"
         INCLUDE "inflate.asm"
         INCLUDE "convert.asm"
-        INCLUDE "images.asm"
 
 code_end:
         IF      code_end > 0BF00h
         .ERROR  code too large
+        ENDIF
+
+; copy_game: the road code (assembled for 4600h) from its store in bank 0
+copy_game:
+        NREG    56h, 0
+        NREG    57h, 1
+        ld      hl, GAME_STORE
+        ld      de, GAME_ORG
+        ld      bc, game_hi - game_lo
+        ldir
+        ret
+
+; ---------------------------------------------------------------------------
+; In-game road code: assembled for 4600h-5AFFh in bank 5 (ULA screen memory: the ULA
+; is off), carried in the .nex in bank 0 at GAME_STORE and copied by copy_game.
+; Bank 5 stays mapped in slots 2-3 for the whole game. Not usable before copy_game,
+; nor while the converter's inflate maps slots 0-3.
+GAME_ORG    EQU 4600h
+GAME_STORE  EQU 0D000h
+        ORG     GAME_ORG
+game_lo:
+        INCLUDE "road.asm"
+        INCLUDE "render.asm"
+        INCLUDE "images.asm"
+game_hi:
+        IF      game_hi > 5B00h
+        .ERROR  game code too large for 4600h-5AFFh
         ENDIF
 
 ; ---------------------------------------------------------------------------

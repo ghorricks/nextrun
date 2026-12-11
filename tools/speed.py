@@ -50,7 +50,7 @@ for line in open(sys.argv[2]):
     p = line.split()
     if len(p) == 3 and p[1] == "EQU":
         syms[int(p[2].rstrip("H"), 16)] = p[0]
-labs = sorted(a for a in syms if 0x8000 <= a < 0xBF00)
+labs = sorted(a for a in syms if 0x8000 <= a < 0xBF00 or 0x4600 <= a < 0x5B00)
 name = {v: k for k, v in syms.items()}
 m.keys[0xFB] = 1
 FLIP = name["request_flip"]

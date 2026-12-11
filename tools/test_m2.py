@@ -137,7 +137,6 @@ while frames_checked < FRAMES and budget < 400_000_000:
                 continue
             m.wr(syms["road_pos"] + 2, j & 0xFF)
             m.wr(syms["road_pos"] + 3, j >> 8)
-            m.wr(syms["interlace"], 1 if IL else 0)
             m.wr(syms["speed"], 0 if IL else 250)
             m.wr(syms["speed"] + 1, 0)
         rd = snapshot_to_py()

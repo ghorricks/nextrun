@@ -68,9 +68,16 @@ r = subprocess.run(["pasmo", "--bin", "engine.asm", raw, sym], cwd=SRC, capture_
 if r.returncode:
     sys.exit(r.stdout + r.stderr)
 syms = {m.group(1): int(m.group(2), 16) for m in re.finditer(r"^(\w+)\s+EQU\s+0?([0-9A-F]+)H", open(sym).read(), re.M)}
-base = 0x7A00                      # pasmo emits from the lowest ORG (engine variables)
+base = syms["game_lo"]             # pasmo emits from the lowest ORG (the road code at 4600h)
 data = open(raw, "rb").read()
-engine = data[0x8000 - base:].ljust(0x8000, b"\0")[:0x8000]
+engine = bytearray(data[0x8000 - base:].ljust(0x8000, b"\0")[:0x8000])
+# the road code travels in bank 0 at GAME_STORE; copy_game puts it at GAME_ORG
+game = data[syms["game_lo"] - base:syms["game_hi"] - base]
+store = syms["GAME_STORE"] - 0x8000
+if syms["data_end"] > syms["GAME_STORE"] or store + len(game) > 0x8000:
+    sys.exit("bank 0: road code store overlaps the data or runs past FFFFh")
+engine[store:store + len(game)] = game
+engine = bytes(engine)
 open(os.path.join(BUILD, "engine.bin"), "wb").write(engine)
 open(os.path.join(BUILD, "build_id.txt"), "w").write(build_id + "\n")
 
@@ -90,4 +97,5 @@ name = f"NextRun_{build_id}.nex"
 open(os.path.join(rel, name), "wb").write(nex)
 open(os.path.join(ROOT, "version.txt"), "w").write(
     f"{build_id},releases/{name},{len(nex)},{zlib.crc32(nex):08X}\n")
-print(f"engine.bin build {build_id}: code to {syms['code_end']:04X}, data to {syms['data_end']:04X}")
+print(f"engine.bin build {build_id}: code to {syms['code_end']:04X}, data to {syms['data_end']:04X}, "
+      f"road code {syms['game_lo']:04X}-{syms['game_hi']:04X}")
