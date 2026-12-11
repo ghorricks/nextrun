@@ -233,11 +233,15 @@ pl_x:
         call    map_path
         call    setup_x_data
 pl_y:
+        jp      do_road_data
+
+; road_tick: the arcade's per-tick height work (a state machine stepped by road
+; position: must run every tick, as on the arcade, not once per drawn frame)
+road_tick:
         call    map_height
         call    setup_road_y
         call    set_road_y
-        call    set_horizon_y
-        jp      do_road_data
+        jp      set_horizon_y
 
 map_path:
         ld      a, STAGE_PAGE0+1        ; the current stage is always loaded at 46-48
@@ -1225,9 +1229,11 @@ rn_flag:
         ld      hl, (cpe)
         or      a
         sbc     hl, de
+        push    af                      ; keep the borrow for the high word
         ld      a, h
         or      l
         ld      (rn_lowz), a
+        pop     af
         ld      hl, (cpe+2)
         sbc     hl, bc
         jp      pe, rn_ovf

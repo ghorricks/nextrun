@@ -879,8 +879,6 @@ start_stage:
         ld      a, 1
         NREGA   44h
         ; width/height events and curvature into work RAM
-        ld      a, (0E000h+I_NWH)
-        ld      (nwh), a
         ld      hl, 0E000h+I_WH
         ld      de, WHLIST
         ld      bc, 256
@@ -895,6 +893,8 @@ start_stage:
         ld      bc, vars_end-road_pos-1
         ld      (hl), 0
         ldir
+        ld      a, (0E000h+I_NWH)       ; (after the reset, which would clear it)
+        ld      (nwh), a
         ld      hl, (0E000h+I_WIDTH)
         ld      (road_width+2), hl
         call    neg_hl
@@ -1219,6 +1219,7 @@ up_tl:
         push    hl
         call    physics
         call    move
+        call    road_tick               ; hills: stepped every tick, like the arcade
         pop     hl
         ld      a, (hl)
         jr      up_tl
