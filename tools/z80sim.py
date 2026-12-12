@@ -736,6 +736,16 @@ class Z80:
             a = disp(); self.m.wr(a, self.inc8(self.m.rd(a))); return
         if op == 0x35:
             a = disp(); self.m.wr(a, self.dec8(self.m.rd(a))); return
+        # undocumented: the op on IXH / IXL (or IYH / IYL) in place of H / L
+        if op not in (0xEB, 0xD9) and op not in (0xCB, 0xED, 0xDD, 0xFD):
+            h, l = self.h, self.l
+            v = get()
+            self.h, self.l = v >> 8, v & 0xFF
+            self.pc = (self.pc - 1) & 0xFFFF
+            self.step()
+            put(self.h << 8 | self.l)
+            self.h, self.l = h, l
+            return
         raise NotImplementedError(f"{prefix:02X} {op:02X} at {self.pc - 2:04X}")
 
 

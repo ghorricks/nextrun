@@ -68,22 +68,7 @@ with open(os.path.join(SRC, "build.inc"), "w") as f:
         f.write("            DB " + ",".join([str(len(ps))] + [f"{n},{s & 255},{s >> 8},{(d // 2) & 255},{(d // 2) >> 8}" for n, s, d in ps]) + "\n")
     import pack
     f.write(f"HZ_FIRST    EQU {pack.HZ_DIR_PAGE + 1 - pack.DATA_FIRST}\n")
-    # route map for the HUD (our own little diagram of the 5 x 5 stage pyramid):
-    # node (row r, column c) at x = 70 + 6r, y = 247 + round(1.5 * (2c - r));
-    # MAP_EDGES: r, c, c2, pixel count, then (x, y) pairs of the line between them
-    def node(r, c): return 70 + 6 * r, 247 + int(round(1.5 * (2 * c - r)))
-    f.write("MAP_NODES:\n")
-    for r in range(5):
-        for c in range(r + 1):
-            f.write("            DB %d, %d\n" % node(r, c))
-    f.write("MAP_EDGES:\n")
-    for r in range(4):
-        for c in range(r + 1):
-            for c2 in (c, c + 1):
-                (x0, y0), (x1, y1) = node(r, c), node(r + 1, c2)
-                pts = [(x, y0 + int(round((y1 - y0) * (x - x0) / (x1 - x0)))) for x in range(x0 + 1, x1)]
-                f.write("            DB %d, %d, %d, %d, %s\n" % (r, c, c2, len(pts), ", ".join("%d, %d" % p for p in pts)))
-    f.write("            DB 0FFh\n")
+
     q = [min(7, round(round(c * 255 / 31) * 7 / 255)) for c in range(32)]
     f.write("Q53_TAB     DB " + ",".join(map(str, q)) + "\n")
 with open(os.path.join(SRC, "font.inc"), "w") as f:

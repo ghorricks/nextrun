@@ -275,13 +275,18 @@ no_dma:
         ld      i, a
         im      2
         call    start_stage
-        ld      hl, BUILD_ID+8          ; "BUILD yymmdd.xx" in the bottom band, now in the
-        ld      de, bld_txt+6           ; arcade's font
+        ld      hl, s_bldp              ; "BUILD yymmdd.xx" (the variables start zeroed)
+        ld      de, bld_txt
+        ld      bc, 6
+        ldir
+        ld      hl, BUILD_ID+8
         ld      bc, 9
         ldir
-        ld      hl, bld_txt
+        ld      hl, s_blank             ; clear the loading messages
         call    message
-        ld      hl, stage_hud           ; the message wiped the band
+        ld      hl, build_top           ; build number: top right
+        call    b0_call
+        ld      hl, stage_hud
         call    b0_call
         ld      a, 1
         ld      (game_on), a
@@ -1050,17 +1055,25 @@ dh_lz:
         ld      de, hud_buf+3
         ld      bc, 6
         ldir
+        ld      a, 244                  ; speed: bottom left
+        ld      (dt_row), a
         ld      hl, hud_buf
         ld      de, 8
         call    draw_text
+        ld      a, 4
+        ld      (dt_row), a
         ld      hl, hud_low
         ld      a, (gear)
         or      a
         jr      z, dh_g
         ld      hl, hud_high
 dh_g:
-        ld      de, 320-8-9*8
+        ld      a, 244                  ; gear: bottom middle
+        ld      (dt_row), a
+        ld      de, 160-9*4
         call    draw_text
+        ld      a, 4
+        ld      (dt_row), a
         ld      a, (fps_disp)
         ld      l, a
         ld      h, 0
@@ -1095,7 +1108,7 @@ dh_bl:
         jr      dh_bl
 dh_fo:
         ld      hl, hud_buf
-        ld      de, 80
+        ld      de, 8                   ; FPS: top left
         call    draw_text
         NREG    50h, 0FFh
         ld      a, 0FFh
@@ -1127,6 +1140,7 @@ hd_l:
         ret
 
 hud_kmh  DB      " KM/H", 0
+s_bldp   DB      "BUILD "
 hud_fps  DB      " FPS   ", 0
 hud_low  DB      "GEAR LOW ", 0
 hud_high DB      "GEAR HIGH", 0

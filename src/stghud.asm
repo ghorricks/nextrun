@@ -1,5 +1,5 @@
 ; ---------------------------------------------------------------------------
-; Next-Run: stage number and route map, bottom left (bank 0, through b0_call).
+; Next-Run: stage number, bottom right (bank 0, through b0_call).
 ; Drawn into both screens when a stage starts. The route map is the 5 x 5 stage
 ; pyramid (MAP_NODES / MAP_EDGES from build_engine.py): the way taken in red.
 ; ---------------------------------------------------------------------------
@@ -85,8 +85,8 @@ sh_one:
         ld      (back_bank), a
         add     a, a
         ld      (sh_base), a
-        ; wipe x 0-97, rows 240-255
-        ld      de, 0
+        ; wipe x 248-319, rows 240-255
+        ld      de, 248
 sh_w:
         call    sh_col
         ld      b, 16
@@ -95,11 +95,11 @@ sh_wr:
         ld      (hl), 0
         inc     l
         djnz    sh_wr
-        inc     e
+        inc     de
         ld      a, e
-        cp      98
+        cp      320-256
         jr      nz, sh_w
-        ; STAGE n (the row of the pyramid)
+        ; STAGE n (the row of the pyramid), bottom right
         ld      a, (stage_off)
         rrca
         rrca
@@ -110,76 +110,8 @@ sh_wr:
         ld      a, 244
         ld      (dt_row), a
         ld      hl, s_stg
-        ld      de, 8
-        call    draw_text
-        ; map lines
-        ld      ix, MAP_EDGES
-sh_e:
-        ld      a, (ix+0)               ; row
-        cp      0FFh
-        jr      z, sh_nodes
-        ld      c, SH_GREY
-        ld      e, a
-        ld      d, 0
-        ld      hl, route_hist
-        add     hl, de
-        ld      a, (hl)                 ; on the route: this column, then the next one
-        cp      (ix+1)
-        jr      nz, sh_ec
-        inc     hl
-        ld      a, (hl)
-        cp      (ix+2)
-        jr      nz, sh_ec
-        ld      c, SH_RED
-sh_ec:
-        ld      b, (ix+3)
-        inc     ix
-        inc     ix
-        inc     ix
-        inc     ix
-sh_p:
-        ld      e, (ix+0)
-        ld      d, 0
-        ld      a, (ix+1)
-        call    sh_plot
-        inc     ix
-        inc     ix
-        djnz    sh_p
-        jr      sh_e
-; nodes: on the route red, others grey
-sh_nodes:
-        ld      ix, MAP_NODES
-        ld      b, 0                    ; row
-sn_r:
-        ld      c, 0                    ; column
-sn_c:
-        push    bc
-        ld      e, b
-        ld      d, 0
-        ld      hl, route_hist
-        add     hl, de
-        ld      a, (hl)
-        cp      c
-        ld      c, SH_GREY
-        jr      nz, sn_g
-        ld      c, SH_RED
-sn_g:
-        ld      e, (ix+0)
-        ld      d, 0
-        ld      a, (ix+1)
-        call    sh_plot
-        inc     ix
-        inc     ix
-        pop     bc
-        ld      a, c
-        inc     c
-        cp      b
-        jr      nz, sn_c
-        inc     b
-        ld      a, b
-        cp      5
-        jr      nz, sn_r
-        ret
+        ld      de, 320-8-7*8
+        jp      draw_text
 
 ; sh_plot: pixel colour C at x = DE (< 256), row A
 sh_plot:
@@ -258,3 +190,23 @@ db_off:
         NREG    50h, 0FFh
         ret
 db_page DB      0
+
+; build_top: "BUILD yymmdd.xx" (bld_txt) at the top right of both screens
+build_top:
+        ld      a, (back_bank)
+        push    af
+        ld      a, L2_BANK_A
+        call    bt_one
+        ld      a, L2_BANK_B
+        call    bt_one
+        pop     af
+        ld      (back_bank), a
+        NREG    50h, 0FFh
+        ret
+bt_one:
+        ld      (back_bank), a
+        ld      a, 4
+        ld      (dt_row), a
+        ld      hl, bld_txt
+        ld      de, 320-8-15*8
+        jp      draw_text
