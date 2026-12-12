@@ -31,14 +31,45 @@ while ticks < 2500:
             pos = m.rd(syms["road_pos"] + 2) | m.rd(syms["road_pos"] + 3) << 8
             log.append(f"tick {ticks}: split state {st[0]}, road mode {st[1]}, stage {st[2] + 1} (offset {st[3]:02X}), pos {pos:X}, width {wd:X}, car_x {s16(w('car_x'))}")
             last = st
-        tr = (m.rd(syms["tr_t"]), m.rd(syms["hz_voff"])) if "tr_t" in syms else (0, 0)
-        if tr[0] in (1, 32, 33, 64) and tr != getattr(sys, "_tr", None):
-            log.append(f"tick {ticks}: change tick {tr[0]}, horizon down {tr[1]}, horizon on {m.rd(syms['hz_on'])}")
+        tr = (m.rd(syms["tr_t"]), m.rd(syms["hz_pan"]), m.rd(syms["hz_act"]))
+        if (tr[0] in (1, 64, 96) or tr[1] in (1, 64, 128)) and tr != getattr(sys, "_tr", None):
+            log.append(f"tick {ticks}: colour tick {tr[0]}, pan {tr[1]}, block shown {tr[2]}, front rows {m.rd(syms['hz_fg'])} back rows {m.rd(syms['hz_bg'])}")
             sys._tr = tr
         if st[0] == 0 and st[2] != 0:
-            if "tr_t" not in syms or (m.rd(syms["tr_t"]) == 0 and getattr(sys, "_tr", (0,))[0] != 0):
+            if m.rd(syms["tr_t"]) == 0 and m.rd(syms["hz_pan"]) == 0:
                 break
     run(1)
 print("\n".join(log))
 if "tr_t" in syms:
-    print("end: change tick", m.rd(syms["tr_t"]), "horizon down", m.rd(syms["hz_voff"]), "horizon on", m.rd(syms["hz_on"]))
+    print("end: colour tick", m.rd(syms["tr_t"]), "pan", m.rd(syms["hz_pan"]), "block", m.rd(syms["hz_act"]), "horizon on", m.rd(syms["hz_on"]), "stage", m.rd(syms["stage"]) + 1)
+
+# after the change: the horizon drawn from the second block matches the reference
+import horizon, struct
+DATB = open(DAT, "rb").read()
+def dat_page(i): return DATB[16 + i * 0x2000:16 + (i + 1) * 0x2000]
+d = dat_page(98 - 40)
+st = m.rd(syms["stage"])
+p, n = d[16 + 2 * st], d[17 + 2 * st]
+block = b"".join(dat_page(p + k) for k in range(n))
+while cpu.pc != syms["request_flip"]:
+    run(1)
+bank = m.rd(syms["back_bank"])
+L2 = lambda x, y: m.ram[bank * 0x4000 + x * 256 + y]
+sc = horizon.Scroll()
+sc.h_scr = sum(m.rd(syms["hz_hscr"] + i) << (8 * i) for i in range(4))
+sc.hb = s16(m.rd(syms["hz_hb"]) | m.rd(syms["hz_hb"] + 1) << 8)
+ls = syms["LINE_SEL"]
+road_top = next((y for y in range(224) if (m.rd(ls + 2 * y) & m.rd(ls + 2 * y + 1)) != 0xFF), 224)
+act = m.rd(syms["hz_act"])
+base = m.rd(syms["hz_ar"] + 8 * act + 7)
+cols = [[None] * 256 for _ in range(320)]
+horizon.render(cols, block, sc, road_top)
+bad = tot = 0
+for x in range(320):
+    for y in range(16, 16 + road_top):
+        e = L2(x, y)
+        if cols[x][y] is not None:
+            tot += 1
+            if e != cols[x][y] - 128 + base: bad += 1
+        elif e >= 128: bad += 1
+print(f"horizon after the change: block {act}, colour base {base}, {tot} horizon pixels, {bad} wrong")

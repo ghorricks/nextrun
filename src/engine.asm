@@ -133,7 +133,7 @@ brk_now         DB 0
 brk_old         DB 0
 mn_next         DB 0
 tr_t            DB 0                    ; stage change tick (0 = none)
-hz_voff         DB 0                    ; horizon pushed down by the change                    ; menu: go to the next stage on resume
+hz_voff         DB 0                    ; horizon pushed down (unused now)
 lock_mark       DB 0
 hud_sig_a       DS 5                    ; HUD last drawn in each buffer: speed, gear, fps, lock
 hud_sig_b       DS 5                    ; 1 once IM2 is set up and interrupts are on
@@ -1868,6 +1868,7 @@ game_hi:
         INCLUDE "update.asm"
         INCLUDE "menu.asm"
         INCLUDE "trans.asm"
+        INCLUDE "hzload.asm"
 data_end:
         IF      data_end > 0D000h
         .ERROR  bank 0 code and data run into the road code store

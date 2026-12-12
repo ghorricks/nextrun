@@ -191,14 +191,17 @@ init_split3:
         ld      (route_sel), a
         ld      hl, (car_x)
         bit     7, h
-        jr      nz, is3_wide
+        jr      nz, is3_go
         ld      a, h
         or      l
-        jr      z, is3_wide
+        jr      z, is3_go
         ld      a, 0FFh                 ; car_x > 0: road 0, the right-hand route
         ld      (route_sel), a
         ld      hl, stage_off
         inc     (hl)
+is3_go:
+        ld      hl, split_trans         ; the next stage's colours and horizon come in
+        call    b0_call
 is3_wide:
         ld      hl, (road_width+2)
         ld      de, 301h
@@ -313,9 +316,7 @@ next_level:
         add     a, a
         add     a, b
         add     a, 6                    ; its first page in NEXTRUN.DAT
-        call    load_block
-        ld      hl, pal_fade            ; colours fade, the horizon swaps out of sight
-        call    b0_call
+        call    load_block              ; colours and horizon changed during the split
         call    track_in
         jp      hz_target
 

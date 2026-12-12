@@ -8,14 +8,15 @@
 ; ---------------------------------------------------------------------------
 
 PG_TRANS    EQU 95
+PG_NEXT     EQU 73                      ; the next stage's first page (colours)
 TR_CUR      EQU 0E000h
 TR_FROM     EQU 0E100h
 TR_TO       EQU 0E200h
-TR_TICKS    EQU 64
+TR_TICKS    EQU 96
 
 ; pal_now: this stage's colours at once (stage start)
 pal_now:
-        call    pal_build
+        call    pal_build_46
         NREG    57h, PG_TRANS
         ld      hl, TR_TO
         ld      de, TR_CUR
@@ -32,21 +33,41 @@ pal_now:
         ld      (hz_voff), a
         ret
 
-; pal_fade: start the change to this stage's colours and horizon (split)
-pal_fade:
+; split_trans: the route is chosen; the next stage (stage_off + 8) fades in: its
+; colours from its first page (read into page 73) and its horizon panned in
+split_trans:
+        ld      a, (stage_off)
+        push    af
+        add     a, 8
+        ld      (stage_off), a
+        call    stage_from_off
+        ld      (tr_next), a
+        pop     af
+        ld      (stage_off), a
+        ld      a, (tr_next)
+        ld      b, a
+        add     a, a
+        add     a, b
+        add     a, 6
+        ld      bc, 1*256+PG_NEXT
+        call    load_pages
         NREG    57h, PG_TRANS
         ld      hl, TR_CUR
         ld      de, TR_FROM
         ld      bc, 256
         ldir
+        ld      a, PG_NEXT
         call    pal_build
         ld      a, 1
         ld      (tr_t), a
-        ret
+        ld      a, (tr_next)
+        jp      hz_next0
 
-; pal_build: TR_TO = this stage's colours from its block (page 46)
+; pal_build: TR_TO = the colours in the stage block's first page (A)
+pal_build_46:
+        ld      a, STAGE_PAGE0
 pal_build:
-        NREG    50h, STAGE_PAGE0
+        NREGA   50h
         NREG    57h, PG_TRANS
         ld      hl, TR_CUR              ; entries the stage does not set keep their colour
         ld      de, TR_TO
@@ -91,23 +112,8 @@ pw_out:
         djnz    pw_out
         ret
 
-; tr_tick: one tick of the change (tr_t = 1..64)
+; tr_tick: one tick of the colour change (tr_t = 1..96)
 tr_tick:
-        ld      a, (tr_t)
-        cp      33
-        jr      nc, tt_up
-        add     a, a                    ; horizon down: 2 lines a tick
-        ld      (hz_voff), a
-        cp      64
-        call    z, hz_load              ; out of sight: the new stage's horizon
-        jr      tt_pal
-tt_up:
-        ld      b, a                    ; back up: 128 - 2t
-        ld      a, 128
-        sub     b
-        sub     b
-        ld      (hz_voff), a
-tt_pal:
         NREG    57h, PG_TRANS
         ld      a, (tr_t)
         cp      TR_TICKS
@@ -119,13 +125,33 @@ tt_pal:
         call    pal_write_cur
         xor     a
         ld      (tr_t), a
-        ld      (hz_voff), a
         ret
 tt_mix:
-        ; TR_CUR = FROM + (TO - FROM) * t / 64, channel by channel
+        ; TR_CUR = FROM + (TO - FROM) * k / 64: road and ground first (k = t),
+        ; the sky half a change later (k = t - 32)
+        cp      64
+        jr      c, tt_k1
+        ld      a, 64
+tt_k1:
+        ld      (tm_k), a
         ld      hl, TR_FROM
         ld      de, TR_CUR
-        ld      b, 128
+        ld      b, 64
+        call    tt_e
+        ld      a, (tr_t)
+        sub     32
+        jr      nc, tt_k2
+        xor     a
+tt_k2:
+        ld      (tm_k), a
+        ld      hl, TR_FROM+128
+        ld      de, TR_CUR+128
+        ld      b, 64
+        call    tt_e
+        call    pal_write_cur
+        ld      hl, tr_t
+        inc     (hl)
+        ret
 tt_e:
         push    bc
         push    de
@@ -209,9 +235,6 @@ tt_e:
         inc     de
         pop     bc
         djnz    tt_e
-        call    pal_write_cur
-        ld      hl, tr_t
-        inc     (hl)
         ret
 
 ; tm_lerp: A = B + (A - B) * t / 64 (3-bit channels)
@@ -225,7 +248,7 @@ tm_lerp:
 tl_p:
         push    bc
         ld      d, a
-        ld      a, (tr_t)
+        ld      a, (tm_k)
         ld      e, a
         MULDE                           ; DE = |diff| * t
         ld      a, e
@@ -250,3 +273,5 @@ tl_n:
 tm_f        DS  2
 tm_t        DS  2
 tm_o        DB  0
+tm_k        DB  0
+tr_next     DB  0

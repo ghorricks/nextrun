@@ -11,9 +11,11 @@
 
 PG_HZ       EQU 96                      ; stage block (up to 11 pages)
 HZ_PHYS     EQU 10h                     ; page 96: physical 100000h
+HZ_PAN_T    EQU 128                     ; ticks to pan to a new stage's horizon
 HZ_MAP      EQU 288                     ; front map offset in the block
 HZ_STAGES   EQU 15                      ; stages with a horizon (15 = all)
-PG_HZ_TOP   EQU 117                     ; last page used (2MB test)
+PG_HZ2      EQU 118                     ; second block (stage changes)
+PG_HZ_TOP   EQU 128                     ; last page used (2MB test)
 
 ; hz_probe: horizon only with the blitter and RAM up to page 117
 hz_probe:
@@ -36,63 +38,42 @@ hz_probe:
         ld      (hz_ok), a
         ret
 
-; hz_load: this stage's block, palette 128-254 and fresh rings / scroll
+; hz_load: this stage's horizon at once (stage start; hzload.asm in bank 0)
 hz_load:
+        ld      hl, hz_load0
+        jp      b0_call
+
+; pan_end: the new block becomes the shown one, scroll from its start
+pan_end:
         xor     a
-        ld      (hz_on), a
-        ld      a, (hz_ok)
-        or      a
-        ret     z
-        ld      a, (stage)
-        cp      HZ_STAGES               ; test build: horizon on the first HZ_STAGES only
-        ret     nc
+        ld      (hz_pan), a
+        ld      hl, 0
+        ld      (hz_hscr), hl
+        ld      (hz_hscr+2), hl
+        ld      a, (hz_nxt)
+        ld      (hz_act), a
+        ; fall into hz_rows
+; hz_rows: each layer's rows from the shown block; rings emptied
+hz_rows:
+        ld      a, (hz_act)
         add     a, a
-        ld      l, a
-        ld      h, 0
-        ld      de, hz_dir
+        add     a, a
+        add     a, a
+        ld      e, a
+        ld      d, 0
+        ld      hl, hz_ar+3
         add     hl, de
-        ld      a, (hl)                 ; file page index
-        inc     hl
-        ld      b, (hl)                 ; pages
-        or      a
-        ret     z                       ; no directory
-        ld      c, PG_HZ
-        call    load_pages
-        NREG    57h, PG_HZ
-        ld      a, (0E000h)
+        ld      a, (hl)
         ld      (hz_fg+0), a
-        ld      a, (0E001h)
+        inc     hl
+        ld      a, (hl)
         ld      (hz_bg+0), a
-        ld      hl, (0E006h)
-        ld      (hz_toff), hl
-        ; back map offset = 288 + 512 * fh
-        ld      a, (hz_fg+0)
-        add     a, a
-        inc     a
-        ld      h, a
-        ld      l, 20h
-        ld      (hz_bg+2), hl
-        ; palette 128.. from the block
-        NREG    43h, 10h
-        NREG    40h, 128
-        ld      hl, 0E020h
-        ld      b, 127
-hl_pal:
-        ld      a, (hl)
-        inc     hl
-        NREGA   44h
-        ld      a, (hl)
-        inc     hl
-        NREGA   44h
-        djnz    hl_pal
-        ld      hl, hz_tags             ; rings empty
+hz_clear:
+        ld      hl, hz_tags
         ld      de, hz_tags+1
         ld      bc, 127
         ld      (hl), 0FFh
         ldir
-        ld      a, 1
-        ld      (hz_snap), a
-        ld      (hz_on), a
         ret
 
 ; ---------------------------------------------------------------------------
@@ -212,6 +193,15 @@ hz_tick:
         ld      a, (hz_on)
         or      a
         ret     z
+        ld      a, (hz_pan)             ; stage change: pan step
+        or      a
+        jr      z, ht_np
+        inc     a
+        ld      (hz_pan), a
+        cp      HZ_PAN_T+1
+        jr      c, ht_np
+        call    pan_end
+ht_np:
         ld      hl, (ROAD_Y)            ; horizon_y2 = 224 - (road_y[0] >> 4)
         sra     h
         rr      l
@@ -321,7 +311,24 @@ hd_top:
 hd_tf:
         ld      a, b
         ld      (hd_road), a
-        ; each layer: the hardware's 9-bit scroll and its page pair
+        ld      a, (hz_pan)             ; stage change: panning to the new horizon
+        or      a
+        jr      nz, hd_pan
+        call    hz_views
+        jr      hd_go
+hd_pan:
+        ld      ix, hz_fg
+        call    pan_view
+        ld      ix, hz_bg
+        call    pan_view
+hd_go:
+        ld      ix, hz_bg
+        call    hz_layer
+        ld      ix, hz_fg
+        jp      hz_layer
+
+; hz_views: each layer's window and page pair from the scroll (normal play)
+hz_views:
         ld      hl, (hz_hscr+2)         ; front: -h
         call    neg_hl
         ld      ix, hz_fg
@@ -342,14 +349,50 @@ hd_tf:
         rr      l
         ld      ix, hz_bg
         ld      de, hz_bgp
-        call    hz_view
-        ; the block's maps in slots 6-7
-        NREG    56h, PG_HZ
-        NREG    57h, PG_HZ+1
-        ld      ix, hz_bg
-        call    hz_layer
-        ld      ix, hz_fg
-        call    hz_layer
+        jp      hz_view
+
+; pan_view: layer IX during a stage change: the old table on the left, the new
+; stage's first on the right, the window moving from s0 to 704 (the new view)
+pan_view:
+        ld      l, (ix+16)
+        ld      h, (ix+17)
+        push    hl
+        ex      de, hl
+        ld      hl, 704
+        or      a
+        sbc     hl, de
+        srl     h
+        rr      l                       ; (704 - s0) / 2
+        ld      a, (hz_pan)
+        call    mul_hl_a                ; * k (k <= 128)
+        ld      b, 6
+pv_s:
+        srl     h
+        rr      l
+        djnz    pv_s
+        pop     de
+        add     hl, de
+        ld      (ix+10), l
+        ld      (ix+11), h
+        ld      a, (ix+18)
+        ld      (ix+12), a
+        ld      a, (hz_nxt)
+        add     a, a
+        add     a, a
+        ld      (ix+13), a
+        ret
+
+mul_hl_a:                               ; HL = HL * A (16-bit)
+        ex      de, hl
+        ld      hl, 0
+        ld      b, 8
+mla_l:
+        add     hl, hl
+        rla
+        jr      nc, mla_n
+        add     hl, de
+mla_n:
+        djnz    mla_l
         ret
 
 ; hz_layer: ring update and blit for layer IX
@@ -555,11 +598,17 @@ hz_view:
         jr      nc, hv_1
         inc     d
 hv_1:
+        ld      a, (hz_act)             ; tables 4-7: the second block
+        add     a, a
+        add     a, a
+        ld      c, a
         ld      a, (de)
-        ld      (ix+12), a              ; left table's first tile column
+        add     a, c
+        ld      (ix+12), a              ; left table
         inc     de
         ld      a, (de)
-        ld      (ix+13), a              ; right table's
+        add     a, c
+        ld      (ix+13), a              ; right table
         ld      a, h
         and     1
         ld      h, a
@@ -574,8 +623,8 @@ hv_1:
         ld      (ix+11), h
         ret
 
-hz_fgp  DB      0, 64, 64, 128, 128, 192, 192, 0
-hz_bgp  DB      0, 64, 64, 128, 128, 0
+hz_fgp  DB      0, 1, 1, 2, 2, 3, 3, 0
+hz_bgp  DB      0, 1, 1, 2, 2, 0
 
 ; ring_update: the 41 tile columns from S >> 3 of the 1024 window; ring slot = column
 ; & 63, tagged with its table's first column (FFh = empty)
@@ -613,7 +662,7 @@ ru_tl:
         cp      (hl)
         jr      z, ru_have
         ld      (hl), a
-        add     a, e
+        ld      c, e
         call    ring_col
 ru_have:
         ld      hl, ru_v
@@ -624,20 +673,60 @@ ru_have:
 
 ; ring_col: tile column A of layer IX into ring slot A & 63
 ring_col:
-        ld      (rc_t), a
-        ; map offset = base + t * h * 2
+        ld      (rc_tab), a
+        ld      a, c
+        ld      (rc_t), a               ; column = ring slot
+        ld      a, (rc_tab)             ; the table's block
+        and     4
+        add     a, a
+        ld      e, a
+        ld      d, 0
+        ld      iy, hz_ar
+        add     iy, de
+        ld      a, (ix+19)              ; this layer's rows in that block
+        or      a
+        ld      a, (iy+3)
+        jr      z, rcl_f
+        ld      a, (iy+4)
+rcl_f:
+        ld      (rc_h), a
+        ld      hl, HZ_MAP              ; map: front at 288, back after it
+        ld      a, (ix+19)
+        or      a
+        jr      z, rcl_b
+        ld      a, (iy+3)
+        add     a, a
+        add     a, h
+        ld      h, a
+rcl_b:
+        push    hl
+        ld      a, (rc_tab)             ; t = table * 64 + column
+        and     3
+        rrca
+        rrca
+        ld      b, a
+        ld      a, (rc_t)
+        or      b
         ld      d, a
-        ld      e, (ix+0)
+        ld      a, (rc_h)
+        ld      e, a
         MULDE
         ex      de, hl
         add     hl, hl
-        ld      e, (ix+2)
-        ld      d, (ix+3)
+        pop     de
         add     hl, de
         ld      a, h
         or      0C0h
         ld      h, a
         ld      (rc_map), hl
+        ld      a, (iy+0)               ; the block's maps in slots 6-7
+        NREGA   56h
+        inc     a
+        NREGA   57h
+        ld      a, (ix+0)               ; empty rows above a lower block
+        ld      hl, rc_h
+        sub     (hl)
+        ld      (rc_skip), a
         ; ring destination = ring + slot * 8 * pitch
         ld      a, (rc_t)
         and     63
@@ -681,6 +770,13 @@ ring_col:
         ld      b, (ix+0)
 rc_row:
         push    bc
+        ld      a, (rc_skip)
+        or      a
+        jr      z, rc_rd
+        dec     a
+        ld      (rc_skip), a
+        jr      rc_empty
+rc_rd:
         ld      hl, (rc_map)
         ld      e, (hl)
         inc     hl
@@ -699,10 +795,17 @@ rc_s:
         add     hl, hl
         rl      c
         djnz    rc_s
-        ld      de, (hz_toff)
+        ld      e, (iy+5)               ; + the block's tiles offset
+        ld      d, (iy+6)
         add     hl, de
+        jr      nc, rc_s1
+        inc     c
+rc_s1:
+        ld      a, h                    ; + the block's physical address
+        add     a, (iy+2)
+        ld      h, a
         ld      a, c
-        adc     a, HZ_PHYS
+        adc     a, (iy+1)
         ld      c, a
         ld      a, 0DFh
         out     (6Bh), a
@@ -778,6 +881,8 @@ hz_fg   DB      0, 24
         DW      0
         DB      0, 0
         DW      hz_tags
+        DW      0                       ; +16 pan start window
+        DB      0, 0                    ; +18 old table, +19 layer (0 front)
 hz_bg   DB      0, 144
         DW      0
         DB      0, 0, 0
@@ -786,12 +891,29 @@ hz_bg   DB      0, 144
         DW      0
         DB      0, 0
         DW      hz_tags+64
+        DW      0
+        DB      0, 1
 hz_tags DS      128
+
+; blocks: +0 first page, +1/+2 physical address bits 23-16 / 15-8, +3 front rows,
+; +4 back rows, +5 tiles offset, +7 palette base
+hz_ar   DB      PG_HZ, 10h, 00h, 0, 0
+        DW      0
+        DB      128
+        DB      PG_HZ2, 12h, 0C0h, 0, 0
+        DW      0
+        DB      128
+hz_act  DB      0                       ; the block shown
+hz_nxt  DB      0                       ; the block coming in
+hz_pan  DB      0                       ; stage change tick (0 = none)
+rc_tab  DB      0
+rc_h    DB      0
+rc_skip DB      0
 
 hz_ok   DB      0
 hz_on   DB      0
 hz_snap DB      0
-hz_toff DW      0
+hz_ncol DB      0, 0                    ; colours of each block
 hz_tgt  DW      0
 hz_hscr DS      4
 hz_hb   DW      0
