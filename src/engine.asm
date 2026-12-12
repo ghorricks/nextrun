@@ -50,6 +50,7 @@ COLTAB      EQU 7B00h          ; colour tables col0 / col1 (one page, for fast l
 col0        EQU COLTAB
 col1        EQU COLTAB+8
 CARINFO     EQU 7500h          ; car / passenger sprite info from NEXTRUN.DAT (512 bytes)
+PG_FONT     EQU 74             ; the arcade's glyph pixels (4K)
 HZ_DIR_PAGE EQU 98             ; horizon directory in NEXTRUN.DAT
 CAR_PAGE0   EQU 91             ; sprite patterns (2 pages)
 CAR_INFO_PG EQU 94
@@ -1195,8 +1196,16 @@ draw_text:
         inc     b
         in      a, (c)
         push    af
+        dec     b
+        ld      a, 57h                  ; slot 7 holds the arcade glyphs meanwhile
+        out     (c), a
+        inc     b
+        in      a, (c)
+        push    af
         NREG    56h, 0
         call    dt_text
+        pop     af
+        NREGA   57h
         pop     af
         NREGA   56h
         ret
@@ -1215,7 +1224,22 @@ dt_char:
         jr      c, dt_ok
         xor     a
 dt_ok:
-        ld      l, a
+        ld      c, a
+        ld      b, 0
+        ld      hl, font_flags
+        add     hl, bc
+        ld      a, (hl)
+        or      a
+        jr      nz, dt_colr             ; in the arcade's font: its coloured glyph
+        ld      a, (font_ok)            ; stand-in glyph: the style's brightest colour
+        or      a
+        ld      a, 0FFh
+        jr      z, dt_i
+        ld      a, (dt_cbase)
+        inc     a
+dt_i:
+        ld      (dt_ink+1), a
+        ld      l, c
         ld      h, 0
         add     hl, hl
         add     hl, hl
@@ -1230,6 +1254,62 @@ dt_col:
         djnz    dt_col
         pop     hl
         jr      dt_char
+dt_colr:
+        NREG    57h, PG_FONT            ; pixels 0-7 at k * 64, column-major
+        ld      l, c
+        ld      h, 0
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        ld      a, h
+        or      0E0h
+        ld      h, a
+        ld      b, 8
+dt_cc:
+        call    dt_pcol
+        djnz    dt_cc
+        pop     hl
+        jr      dt_char
+; dt_pcol: 8 pixels from HL (HL += 8) as the column at x = DE (DE += 1); colour n is
+; palette entry dt_cbase + n, 0 stays black. Keeps B.
+dt_pcol:
+        push    bc
+        ld      a, e
+        and     0E0h
+        or      d
+        rlca
+        rlca
+        rlca
+        ld      b, a
+        ld      a, (dt_base)
+        add     a, b
+        NREGA   50h
+        push    de
+        ld      a, e
+        and     1Fh
+        ld      d, a
+        ld      a, (dt_row)
+        ld      e, a
+        ld      b, 8
+dp_r:
+        ld      a, (hl)
+        inc     hl
+        or      a
+        jr      z, dp_w
+        ld      c, a
+        ld      a, (dt_cbase)
+        add     a, c
+dp_w:
+        ld      (de), a
+        inc     e
+        djnz    dp_r
+        pop     de
+        inc     de
+        pop     bc
+        ret
 
 ; write column byte A at x = DE (rows 4..10), DE += 1. Keeps B, HL.
 dt_column:
@@ -1266,6 +1346,9 @@ dt_ink:
         ret
 dt_base DB      0
 dt_row  DB      4
+dt_cbase DB     16                      ; text colours: 17-23 normal, 24-30 highlight
+font_ok DB      0                       ; the arcade's font is in
+font_flags DS   64                      ; which characters it has
 
 pal_out:
         ld      a, (hl)

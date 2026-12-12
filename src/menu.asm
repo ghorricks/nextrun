@@ -30,10 +30,6 @@ mm_f:
         xor     a
         ld      (mn_cur), a
         ld      (mn_next), a
-        NREG    43h, 10h                ; Layer 2 palette entry 17: yellow (highlight)
-        NREG    40h, MN_YELLOW
-        NREG    44h, 0FCh
-        NREG    44h, 0
         call    mn_box
         ld      hl, s_mtitle
         ld      de, 104
@@ -188,16 +184,16 @@ md_i:
         add     a, a
         add     a, MN_Y0
         ld      (mn_row), a
-        ld      a, 0FFh                 ; white, or yellow for the current item
+        ld      a, 16                   ; normal colours, or the highlight for the current item
         ld      hl, mn_cur
-        cp      a
+        ld      b, a
         ld      a, (hl)
         cp      c
-        ld      a, 0FFh
+        ld      a, b
         jr      nz, md_c
-        ld      a, MN_YELLOW
+        ld      a, 23
 md_c:
-        ld      (dt_ink+1), a
+        ld      (dt_cbase), a
         ld      a, c                    ; label
         add     a, a
         ld      e, a
@@ -223,8 +219,8 @@ md_c:
         ld      a, c
         cp      MN_ITEMS
         jr      nz, md_i
-        ld      a, 0FFh
-        ld      (dt_ink+1), a
+        ld      a, 16
+        ld      (dt_cbase), a
         ret
 
 mn_value:

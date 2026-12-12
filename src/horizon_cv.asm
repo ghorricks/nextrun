@@ -23,6 +23,7 @@ WS_COLT     EQU 0A00h               ; 512: colour index + 1 of each 9-bit colour
 WS_CMAP     EQU 0C00h               ; 1024: Layer 2 index of each palette entry (0 = not yet)
 WS_SPAL     EQU 1000h               ; this stage's palette RAM (1024 words, LE)
 WS_PALOUT   EQU 1800h               ; the block's palette (254 bytes)
+WS_HUDPAL   EQU 1900h               ; text palettes 2 and 3, colours 1-7 (raw words)
 TL_BASE     EQU 2000h               ; tile list (slot 1): code (2), palette, next (2)
 HZ_DSEEK_HI EQU (HZ_FIRST - 1) SHR 3     ; directory page's file offset
 HZ_DSEEK_LO EQU ((HZ_FIRST - 1) AND 7) SHL 13 + 16
@@ -251,6 +252,12 @@ hp_w:
         ld      (hp_i), a
         cp      120
         jr      nz, hp_pal
+        ; the text palettes 2 and 3, colours 1-7 (HUD_PAL 16ED8h)
+        ld      de, WS_HUDPAL
+        ld      hl, 6ED8h+2*16+2
+        call    hp_hud
+        ld      hl, 6ED8h+3*16+2
+        call    hp_hud
         ; the patch source block (TILEMAP_PALS, 150h bytes)
         ld      hl, 0DF9Ch
         ld      de, WS_PATCH
@@ -269,6 +276,21 @@ hp_p:
         ld      a, b
         or      c
         jr      nz, hp_p
+        ret
+
+hp_hud:                                 ; 14 bytes from CPU 0 address 1:HL to DE
+        ld      b, 14
+hh_l:
+        push    bc
+        push    de
+        ld      e, 1
+        call    r0_8
+        pop     de
+        ld      (de), a
+        inc     de
+        inc     hl
+        pop     bc
+        djnz    hh_l
         ret
 
 ; ---------------------------------------------------------------------------
@@ -933,16 +955,18 @@ hc_have:
         ld      (hl), a
         ret
 
-; hz_font: which of ASCII 32..95 the arcade's text tiles have (80h+) and their 8x8
-; glyphs, 8 column bytes each, bit 0 = top row (100h+), in the directory page
+; hz_font: the arcade's font in the directory page: which of ASCII 32..95 it has (80h),
+; its two text palettes' colours 1-7 (C0h), 1-bit glyphs (100h, 8 column bytes,
+; bit 0 = top row) and glyph pixels 0-7 (1000h, 64 bytes, column-major)
 hz_font:
+        NREG    50h, PG_WS
         ld      c, 0
 hf_k:
         ld      a, c
         add     a, 32
         call    hf_code
-        jr      c, hf_n
-        ld      l, a                    ; rows: the three planes ORed
+        jp      c, hf_n
+        ld      l, a                    ; its rows in each plane
         ld      h, 0
         add     hl, hl
         add     hl, hl
@@ -950,32 +974,16 @@ hf_k:
         ld      a, h
         or      0C0h
         ld      h, a
-        xor     a
-        ld      (hf_row), a
-        ld      (hf_row+1), a
-        ld      (hf_row+2), a
-        ld      (hf_row+3), a
-        ld      (hf_row+4), a
-        ld      (hf_row+5), a
-        ld      (hf_row+6), a
-        ld      (hf_row+7), a
+        ld      de, hf_row
         ld      b, PG_PLANE
 hf_p:
         ld      a, b
         NREGA   56h
         push    hl
-        ld      de, hf_row
-        ld      a, 8
-hf_y:
-        push    af
-        ld      a, (de)
-        or      (hl)
-        ld      (de), a
-        inc     hl
-        inc     de
-        pop     af
-        dec     a
-        jr      nz, hf_y
+        push    bc
+        ld      bc, 8
+        ldir
+        pop     bc
         pop     hl
         ld      a, b
         add     a, 8
@@ -988,30 +996,67 @@ hf_y:
         ld      l, a
         ld      h, 0E0h
         ld      (hl), 1
-        ld      l, c                    ; glyph at 100h + k * 8
+        ld      l, c                    ; 1-bit glyph at 100h + k * 8
         ld      h, 0
         add     hl, hl
         add     hl, hl
         add     hl, hl
         ld      de, 0E100h
         add     hl, de
+        ld      (hf_g), hl
+        ld      l, c                    ; pixels at 1000h + k * 64
+        ld      h, 0
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        ld      de, 0F000h
+        add     hl, de
+        ld      (hf_px), hl
         ld      b, 80h                  ; column x: bit 7 - x of each row
 hf_x:
-        push    hl
-        ld      hl, hf_row+7
+        ld      ix, hf_row
+        ld      hl, (hf_px)
+        ld      e, 0                    ; 1-bit column
+        ld      d, 1                    ; its bit for row y
+hf_y:
+        push    de
         ld      e, 0
-        ld      d, 8
-hf_b:
-        ld      a, (hl)
+        ld      a, (ix+0)
         and     b
-        add     a, 0FFh                 ; carry = pixel
-        rl      e
-        dec     hl
-        dec     d
-        jr      nz, hf_b
-        pop     hl
+        jr      z, hf_1
+        inc     e
+hf_1:
+        ld      a, (ix+8)
+        and     b
+        jr      z, hf_2
+        set     1, e
+hf_2:
+        ld      a, (ix+16)
+        and     b
+        jr      z, hf_3
+        set     2, e
+hf_3:
         ld      (hl), e
         inc     hl
+        ld      a, e
+        pop     de
+        or      a
+        jr      z, hf_4
+        ld      a, e
+        or      d
+        ld      e, a
+hf_4:
+        inc     ix
+        sla     d
+        jr      nc, hf_y
+        ld      (hf_px), hl
+        ld      hl, (hf_g)
+        ld      (hl), e
+        inc     hl
+        ld      (hf_g), hl
         srl     b
         jr      nc, hf_x
 hf_n:
@@ -1019,6 +1064,23 @@ hf_n:
         ld      a, c
         cp      64
         jp      nz, hf_k
+        ; the two text palettes (raw words saved by hz_prep)
+        NREG    57h, PG_DIR
+        ld      hl, WS_HUDPAL
+        ld      ix, 0E0C0h
+        ld      b, 14
+hf_pal:
+        push    bc
+        ld      d, (hl)                 ; big-endian word
+        inc     hl
+        ld      e, (hl)
+        inc     hl
+        push    hl
+        ex      de, hl
+        call    nreg9_ix
+        pop     hl
+        pop     bc
+        djnz    hf_pal
         ret
 ; hf_code: A = ASCII -> A = its text tile, carry if the font has none
 hf_code:
@@ -1043,7 +1105,9 @@ hfc_1:
 hfc_no:
         scf
         ret
-hf_row      DS  8
+hf_row      DS  24
+hf_g        DW  0
+hf_px       DW  0
 
 hz_magic    DB  "NRHZ"
 hz_stage    DB  0

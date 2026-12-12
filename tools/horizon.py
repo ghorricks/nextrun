@@ -156,10 +156,15 @@ def font_code(ch):
     return None
 
 
-def font_page(planes):
-    """Glyph flags (64 bytes, ASCII 32..95) and 8x8 glyphs (8 column bytes each, bit 0 =
-    top row) from the player's tile ROMs, for the directory page at 80h / 100h."""
-    flags, glyphs = bytearray(64), bytearray(512)
+HUD_PAL = 0x16ED8          # text layer palettes (8 colours each)
+FONT_PALS = (2, 3)          # the arcade's grey (normal text) and pink (highlight)
+
+
+def font_page(planes, rom0):
+    """For the directory page: glyph flags (80h, ASCII 32..95), the two text palettes'
+    colours 1-7 as NextReg 44h pairs (C0h), 1-bit glyphs (100h, 8 column bytes, bit 0 =
+    top row) and the glyphs' pixels 0-7 (1000h, 64 bytes each, column-major)."""
+    flags, glyphs, pixels = bytearray(64), bytearray(512), bytearray(4096)
     for k in range(64):
         code = font_code(chr(32 + k))
         if code is None:
@@ -169,15 +174,21 @@ def font_page(planes):
             col = 0
             for y in range(8):
                 i = code * 8 + y
-                if ((planes[0][i] | planes[1][i] | planes[2][i]) >> (7 - x)) & 1:
+                v = sum(((planes[p][i] >> (7 - x)) & 1) << p for p in range(3))
+                pixels[k * 64 + x * 8 + y] = v
+                if v:
                     col |= 1 << y
             glyphs[k * 8 + x] = col
-    return bytes(flags), bytes(glyphs)
+    pal = bytearray()
+    for p in FONT_PALS:
+        for c in range(1, 8):
+            pal += bytes(nreg9(q9(romdata.sega_colour(rom0.r16(HUD_PAL + p * 16 + c * 2, False)))))
+    return bytes(flags), bytes(pal), bytes(glyphs), bytes(pixels)
 
 
 def all_blocks(rom_path, rom0):
     planes = load_tiles(rom_path)
-    return [stage_block(rom0, planes, i) for i in range(15)], font_page(planes)
+    return [stage_block(rom0, planes, i) for i in range(15)], font_page(planes, rom0)
 
 
 # ---------------------------------------------------------------------------

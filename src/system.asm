@@ -126,10 +126,10 @@ ld_pg:
         ld      bc, 2000h
         rst     8
         DB      F_READ
-        jr      c, ld_bad
+        jp      c, ld_bad
         ld      a, b
         cp      20h
-        jr      nz, ld_bad
+        jp      nz, ld_bad
         ld      hl, ld_page
         inc     (hl)
         ld      hl, ld_count
@@ -146,7 +146,7 @@ ld_hz:
         ld      bc, 2000h
         rst     8
         DB      F_READ
-        jr      c, ld_bad
+        jp      c, ld_bad
         ld      hl, 0E000h+16
         ld      de, hz_dir
         ld      bc, 30
@@ -186,6 +186,32 @@ ld_fn:
         ex      de, hl
         dec     c
         jr      nz, ld_fg
+        NREG    56h, PG_FONT            ; glyph pixels, flags and the two text palettes
+        ld      hl, 0F000h
+        ld      de, 0C000h
+        ld      bc, 4096
+        ldir
+        ld      hl, 0E080h
+        ld      de, font_flags
+        ld      bc, 64
+        ldir
+        NREG    43h, 10h
+        NREG    40h, 17
+        ld      hl, 0E0C0h
+        ld      b, 28
+ld_fp:
+        ld      a, (hl)
+        inc     hl
+        NREGA   44h
+        djnz    ld_fp
+        NREG    40h, 23                 ; the glyphs' black outline (colour 7): the darkest
+        NREG    44h, 0                  ; blue, so it stands out from the black behind
+        NREG    44h, 1
+        NREG    40h, 30
+        NREG    44h, 0
+        NREG    44h, 1
+        ld      a, 1
+        ld      (font_ok), a
         ld      a, (fh)
         call    f_close
         ld      hl, s_blank
