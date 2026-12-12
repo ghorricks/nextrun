@@ -43,6 +43,36 @@ hz_load:
         ld      hl, hz_load0
         jp      b0_call
 
+; pan_step: k = (pos - start) * 128 / bend length (1..128); done at the straight
+pan_step:
+        ld      hl, (road_pos+2)
+        ld      de, (pan_p0)
+        or      a
+        sbc     hl, de
+        ld      a, (pan_len)
+        ld      c, a
+        ld      b, 0
+        push    hl
+        sbc     hl, bc                  ; past the bend?
+        pop     hl
+        jr      nc, pan_end
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl                  ; * 128
+        ld      de, 0
+        call    udiv32_16
+        ld      a, l
+        or      a
+        jr      nz, ps_k
+        inc     a
+ps_k:
+        ld      (hz_pan), a
+        ret
+
 ; pan_end: the new block becomes the shown one, scroll from its start
 pan_end:
         xor     a
@@ -193,14 +223,10 @@ hz_tick:
         ld      a, (hz_on)
         or      a
         ret     z
-        ld      a, (hz_pan)             ; stage change: pan step
+        ld      a, (hz_pan)             ; stage change: the pan follows the bend
         or      a
         jr      z, ht_np
-        inc     a
-        ld      (hz_pan), a
-        cp      HZ_PAN_T+1
-        jr      c, ht_np
-        call    pan_end
+        call    pan_step
 ht_np:
         ld      hl, (ROAD_Y)            ; horizon_y2 = 224 - (road_y[0] >> 4)
         sra     h
@@ -905,7 +931,9 @@ hz_ar   DB      PG_HZ, 10h, 00h, 0, 0
         DB      128
 hz_act  DB      0                       ; the block shown
 hz_nxt  DB      0                       ; the block coming in
-hz_pan  DB      0                       ; stage change tick (0 = none)
+hz_pan  DB      0                       ; stage change pan step 1-128 (0 = none)
+pan_p0  DW      0                       ; road position where the pan started
+pan_len DB      0                       ; positions to the end of that bend
 rc_tab  DB      0
 rc_h    DB      0
 rc_skip DB      0

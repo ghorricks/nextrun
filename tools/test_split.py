@@ -32,6 +32,13 @@ while ticks < 2500:
             log.append(f"tick {ticks}: split state {st[0]}, road mode {st[1]}, stage {st[2] + 1} (offset {st[3]:02X}), pos {pos:X}, width {wd:X}, car_x {s16(w('car_x'))}")
             last = st
         tr = (m.rd(syms["tr_t"]), m.rd(syms["hz_pan"]), m.rd(syms["hz_act"]))
+        if tr[1] and tr[1] != getattr(sys, "_pk", 0) and (tr[1] == 1 or tr[1] // 32 != getattr(sys, "_pk", 0) // 32):
+            log.append(f"tick {ticks}: pan step {tr[1]} at pos {m.rd(syms['road_pos'] + 2) | m.rd(syms['road_pos'] + 3) << 8:X}")
+        if tr[1] != getattr(sys, "_pk", 0) and tr[1] == 0 and getattr(sys, "_pk", 0):
+            log.append(f"tick {ticks}: pan done at pos {m.rd(syms['road_pos'] + 2) | m.rd(syms['road_pos'] + 3) << 8:X}")
+        sys._pk = tr[1]
+        if tr[0] == 48 and not getattr(sys, "_mid", None):
+            sys._mid = list(m.l2_pal)
         if (tr[0] in (1, 64, 96) or tr[1] in (1, 64, 128)) and tr != getattr(sys, "_tr", None):
             log.append(f"tick {ticks}: colour tick {tr[0]}, pan {tr[1]}, block shown {tr[2]}, front rows {m.rd(syms['hz_fg'])} back rows {m.rd(syms['hz_bg'])}")
             sys._tr = tr
@@ -73,3 +80,21 @@ for x in range(320):
             if e != cols[x][y] - 128 + base: bad += 1
         elif e >= 128: bad += 1
 print(f"horizon after the change: block {act}, colour base {base}, {tot} horizon pixels, {bad} wrong")
+
+# colours: the new stage's at the end, and every channel between old and new halfway
+pg = dat_page(st * 3 + 6)
+def nxt(e):
+    if e == 0: return 0
+    if 1 <= e <= 16: o = 0x10 + 2 * (e - 1)
+    elif 32 <= e <= 47: o = 0x30 + 2 * (e - 32)
+    else: o = 0x50 + 2 * (e - 64)
+    return pg[o] << 1 | pg[o + 1] & 1
+ents = list(range(0, 17)) + list(range(32, 48)) + list(range(64, 128))
+wrong = [e for e in ents if m.l2_pal[e] != nxt(e)]
+print("colours after the change:", len(ents) - len(wrong), "of", len(ents), "right", wrong[:8])
+mid = getattr(sys, "_mid", None)
+if mid:
+    def ch(v): return (v >> 6, (v >> 3) & 7, v & 7)
+    out = [e for e in ents if any(not (min(a, c) <= b <= max(a, c)) for a, b, c in zip(ch(nxt(e)), ch(mid[e]), ch(nxt(e))))]
+    blk = [e for e in ents if mid[e] == 0 and nxt(e) != 0]
+    print("halfway: entries black but not black in the new stage:", blk[:8])

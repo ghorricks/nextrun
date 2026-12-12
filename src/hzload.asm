@@ -73,6 +73,34 @@ hn_b:
         ld      ix, hz_bg
         call    hn_layer
         call    hz_clear
+        ; the pan follows the car round this bend: from here to the first straight
+        ld      hl, (road_pos+2)
+        ld      (pan_p0), hl
+        ld      de, CURV
+        add     hl, de
+        ld      b, 0
+hn_s0:
+        ld      a, (hl)                 ; not on the bend yet: up to its start
+        or      a
+        jr      nz, hn_s1
+        inc     hl
+        inc     b
+        jr      nz, hn_s0
+hn_s1:
+        ld      a, (hl)                 ; then to its end
+        or      a
+        jr      z, hn_s2
+        inc     hl
+        inc     b
+        jr      nz, hn_s1
+        dec     b
+hn_s2:
+        ld      a, b
+        or      a
+        jr      nz, hn_s3
+        inc     a
+hn_s3:
+        ld      (pan_len), a
         ld      a, 1
         ld      (hz_pan), a
         ret
