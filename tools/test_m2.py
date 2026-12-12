@@ -200,6 +200,15 @@ while frames_checked < FRAMES and budget < 400_000_000:
         # sky lines are only redrawn when needed, so compare road lines only
         road_rows = {y + 16 for y in range(224) if rd.lines.get(y) is not None}
         rdiff = [i for i in diff if i // 320 in road_rows]
+        if os.environ.get("PLAIN") and rdiff:
+            # markings off where both roads show: allow the row's surface colour over markings
+            from collections import Counter
+            surf = {}
+            for y in {i // 320 for i in rdiff}:
+                surf[y] = Counter(same(ref[y * 320 + x]) for x in range(320)).most_common(2)
+            kept = [i for i in rdiff if same(z[i]) not in [c for c, _ in surf[i // 320]]]
+            print(f"   plain road: {len(rdiff)} pixels differ, {len(kept)} not a main colour of the row")
+            rdiff = kept
         if IL and frames_checked % 2 == 0:
             rdiff = []                       # first frame of a pair: half the lines are older
         sky_rows = {y + 16 for y in range(224) if rd.lines.get(y) is None}

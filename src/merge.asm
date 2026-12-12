@@ -19,11 +19,6 @@ rl_mergex:
         ld      a, (rl_var)
         inc     a
         jp      z, rl_merge
-        ; 1. exterior over the whole line
-        ld      hl, 0
-        ld      (rf_x), hl
-        ld      hl, 320
-        call    rf_fill_to
         ; strip offset of this ROM line
         ld      hl, (rsel)
         srl     h
@@ -35,19 +30,19 @@ rl_mergex:
         inc     hl
         ld      d, (hl)
         ld      (rf_off), de
+        ld      a, (mark_off)       ; plain surfaces: each pixel drawn once
+        or      a
+        jp      nz, rl_plainx
+        ; 1. exterior over the whole line
+        ld      hl, 0
+        ld      (rf_x), hl
+        ld      hl, 320
+        call    rf_fill_to
         ; 2. road 1's strip, then road 0's
         ld      ix, st1
         call    mx_copy
         ld      ix, st0
         call    mx_copy
-        ld      a, (mark_off)       ; plain surfaces: no markings where both roads show
-        or      a
-        jr      z, mx_marks
-        ld      ix, st1
-        call    mx_plain
-        ld      ix, st0
-        jp      mx_plain
-mx_marks:
         ; 3. road 1's surface (0) and centre (7) runs
         ld      ix, st1
         ld      a, 1
@@ -56,6 +51,157 @@ mx_marks:
         ld      ix, st0
         xor     a
         jp      mx_runs
+
+; rl_plainx: overlapping roads without markings, each pixel once: exterior, the left
+; road's edge, one surface fill, the right road's edge, exterior
+rl_plainx:
+        ld      iy, (run_base)
+        ld      e, (iy+54)
+        ld      d, (iy+55)
+        ld      a, d
+        or      e
+        jr      nz, px_go
+        ld      hl, 0                   ; no surface on this line: strips only
+        ld      (rf_x), hl
+        ld      hl, 320
+        call    rf_fill_to
+        ld      ix, st1
+        call    mx_copy
+        ld      ix, st0
+        jp      mx_copy
+px_go:
+        ; left road = the larger scroll (its strip starts further left)
+        ld      ix, st0
+        ld      iy, st1
+        ld      l, (ix+5)
+        ld      h, (ix+6)
+        ld      e, (iy+5)
+        ld      d, (iy+6)
+        call    cmps
+        jr      nc, px_lr               ; hs0 >= hs1: road 0 on the left
+        ld      ix, st1
+        ld      iy, st0
+px_lr:
+        ld      (px_l), ix
+        ld      (px_r), iy
+        ; U0 = x0 - hs(left), U1 = x1 - hs(right)
+        ld      hl, (run_base)
+        ld      de, 52
+        add     hl, de
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        inc     hl
+        ld      c, (hl)
+        inc     hl
+        ld      b, (hl)
+        ex      de, hl
+        ld      e, (ix+5)
+        ld      d, (ix+6)
+        or      a
+        sbc     hl, de
+        ld      (px_u0), hl
+        ld      h, b
+        ld      l, c
+        ld      e, (iy+5)
+        ld      d, (iy+6)
+        or      a
+        sbc     hl, de
+        ld      (px_u1), hl
+        ; 1. exterior left
+        ld      hl, 0
+        ld      (rf_x), hl
+        ld      l, (ix+7)
+        ld      h, (ix+8)
+        call    clamp320
+        call    rf_fill_to
+        ; 2. left road's edge
+        ld      ix, (px_l)
+        ld      l, (ix+7)
+        ld      h, (ix+8)
+        ld      de, (px_u0)
+        call    mx_part
+        ; 3. the surface
+        ld      hl, (px_u0)
+        call    clamp320
+        push    hl
+        ld      hl, (px_u1)
+        call    clamp320
+        pop     de
+        or      a
+        sbc     hl, de
+        jr      z, px_s0
+        jr      c, px_s0
+        ld      b, h
+        ld      c, l
+        ld      a, (col0)
+        ld      (mr_col), a
+        call    mr_dma
+px_s0:
+        ; 4. right road's edge
+        ld      ix, (px_r)
+        ld      hl, (px_u1)
+        ld      e, (ix+9)
+        ld      d, (ix+10)
+        call    mx_part
+        ; 5. exterior right
+        ld      ix, (px_r)
+        ld      l, (ix+9)
+        ld      h, (ix+10)
+        call    clamp320
+        ld      (rf_x), hl
+        ld      hl, 320
+        jp      rf_fill_to
+
+; mx_part: road IX's strip from max(HL, its start) to min(DE, 320)
+mx_part:
+        push    de
+        ld      e, (ix+7)
+        ld      d, (ix+8)
+        ld      (ic_start), de
+        call    cmps
+        jr      nc, mpt_1
+        ex      de, hl
+mpt_1:
+        bit     7, h
+        jr      z, mpt_2
+        ld      hl, 0
+mpt_2:
+        ld      (ic_cs), hl
+        pop     hl
+        ld      de, 320
+        call    cmps
+        jr      c, mpt_3
+        ex      de, hl
+mpt_3:
+        ld      (ic_ce), hl
+        ld      de, (ic_cs)
+        call    cmps
+        ret     c
+        or      a
+        sbc     hl, de
+        ret     z
+        ld      (ic_n), hl
+        jp      img_copy
+
+clamp320:                               ; HL = HL clamped to 0..320
+        bit     7, h
+        jr      z, c3_p
+        ld      hl, 0
+        ret
+c3_p:
+        push    de
+        ld      de, 321
+        call    cmps
+        pop     de
+        ret     c
+        ld      hl, 320
+        ret
+
+px_l    DW      0
+px_r    DW      0
+px_u0   DW      0
+px_u1   DW      0
 
 ; mx_copy: road IX's strip over its visible part (no exterior fill)
 mx_copy:
@@ -156,6 +302,7 @@ bm_store:
         ld      (iy+49), h
         ld      (iy+50), e
         ld      (iy+51), d
+        call    surf_span
         pop     af
         inc     a
         jr      nz, bm_line
@@ -281,10 +428,14 @@ mr_done:
         pop     bc
         ret
 
-; mx_plain: road IX's surface as one fill, from its first surface run (value 0) to the
-; end of its last, in the road's surface colour (covers markings and the other road)
-mx_plain:
-        ld      iy, (run_base)
+; surf_span: record IY's surface span (first value-0 run to the end of the last) into
+; bytes 52-55 (x0, x1 in ROM columns; 0, 0 = none)
+surf_span:
+        xor     a
+        ld      (iy+52), a
+        ld      (iy+53), a
+        ld      (iy+54), a
+        ld      (iy+55), a
         ld      a, (iy+4)
         or      a
         ret     z
@@ -323,7 +474,8 @@ mp_n:
         ; x0 = x[first]
         ld      a, d
         call    mp_x
-        push    hl
+        ld      (iy+52), l
+        ld      (iy+53), h
         ; x1 = last + 1 < n ? x[last + 1] : hi
         ld      a, (mp_last)
         inc     a
@@ -335,6 +487,23 @@ mp_n:
 mp_x1:
         call    mp_x
 mp_x2:
+        ld      (iy+54), l
+        ld      (iy+55), h
+        ret
+
+; mx_plain: road IX's surface as one fill, from its first surface run (value 0) to the
+; end of its last, in the road's surface colour (covers markings and the other road)
+mx_plain:
+        ld      iy, (run_base)
+        ld      e, (iy+54)              ; surface span (build_masks)
+        ld      d, (iy+55)
+        ld      a, d
+        or      e
+        ret     z
+        ld      l, (iy+52)
+        ld      h, (iy+53)
+        push    hl                      ; x0
+        ex      de, hl                  ; HL = x1
         ld      e, (ix+5)
         ld      d, (ix+6)
         or      a
