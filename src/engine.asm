@@ -131,6 +131,7 @@ fps_on          DB 1                    ; menu settings (NEXTRUN.CFG)
 hz_user         DB 1
 brk_now         DB 0
 brk_old         DB 0
+mn_next         DB 0                    ; menu: go to the next stage on resume
 lock_mark       DB 0
 hud_sig_a       DS 5                    ; HUD last drawn in each buffer: speed, gear, fps, lock
 hud_sig_b       DS 5                    ; 1 once IM2 is set up and interrupts are on
@@ -1271,6 +1272,8 @@ dt_column:
 dc_row:
         rrc     c
         sbc     a, a                    ; FFh if the bit was set, else 0
+dt_ink:
+        and     0FFh                    ; ink colour (the menu's highlight changes it)
         ld      (hl), a
         inc     l
         djnz    dc_row
@@ -1513,6 +1516,9 @@ rc_nsp:
         bit     4, a
         jr      z, $+4
         set     4, c
+        bit     7, a                    ; START (Mega Drive pad): the menu
+        jr      z, rc_done
+        ld      (brk_now), a
 rc_done:
         ld      a, 7Fh                  ; M: markings where both roads show
         in      a, (0FEh)

@@ -18,11 +18,26 @@ def run(until, limit=30_000_000):
 
 
 v8 = lambda n: m.rd(syms[n])
+JOY = "joy" in sys.argv[4:]
+
+
+def press(key):
+    """key: 'open', 'down', 'change', 'fire', 'close'"""
+    m.keys.clear(); m.kempston = 0
+    if JOY:
+        m.kempston = {"open": 0x80, "close": 0x80, "down": 0x04, "change": 0x01, "fire": 0x10}[key]
+    else:
+        m.keys.update({"open": {0xFE: 1, 0x7F: 1}, "close": {0xFE: 1, 0x7F: 1}, "down": {0xFD: 1},
+                       "change": {0xDF: 1}, "fire": {0xBF: 1}}[key])
+
+
+def release():
+    m.keys.clear(); m.kempston = 0
 assert run(lambda: cpu.pc == syms["main_loop"]), "no game"
 print("fps_on", v8("fps_on"), "lock_n", v8("lock_n"), "hz_user", v8("hz_user"))
 ticks_before = [0]
-# BREAK
-m.keys[0xFE] = 1; m.keys[0x7F] = 1
+stage0 = v8("stage")
+press("open")
 assert run(lambda: cpu.pc == syms["menu_main"]), "menu did not open"
 print("menu opened")
 # the game must not tick while the menu is up
@@ -31,20 +46,20 @@ def in_menu_key():
     if cpu.pc == syms["physics"]:
         ticks[0] += 1
     return cpu.pc == syms["mk_w"]
-m.keys.clear()
+release()
 assert run(in_menu_key), "menu not waiting for a key"
-seq = [(0xFD, 1), (0xDF, 1), (0xFD, 1), (0xDF, 1), (0xBF, 1)]   # down, P (FPS off), down, P (lock 2), ENTER on lock = forward again (3)
-for row, bit in seq:
-    m.keys[row] = bit
+for k in ("down", "change", "down", "change", "fire"):    # FPS off, lock 2, then 3
+    press(k)
     assert run(lambda: cpu.pc == syms["mn_release"] or (cpu.pc == syms["physics"] and ticks.__setitem__(0, ticks[0] + 1))), "key not taken"
-    m.keys.clear()
+    release()
     assert run(in_menu_key, 5_000_000), "menu stuck"
 print("after keys: fps_on", v8("fps_on"), "lock_n", v8("lock_n"), "ticks while paused", ticks[0])
-m.keys[0xFE] = 1; m.keys[0x7F] = 1
-assert run(lambda: cpu.pc == syms["mn_release"]), "BREAK not taken"
-m.keys.clear()
+press("close")
+assert run(lambda: cpu.pc == syms["mn_release"]), "close not taken"
+release()
 assert run(lambda: cpu.pc == syms["main_loop"]), "did not resume"
 cfg = m.vfs.get("NEXTRUN.CFG")
 print("NEXTRUN.CFG:", None if cfg is None else (len(cfg), bytes(cfg[:9])))
 assert run(lambda: cpu.pc == syms["physics"]), "no ticks after resume"
-print("resumed and ticking; fps_on", v8("fps_on"), "lock_n", v8("lock_n"))
+print("resumed and ticking; fps_on", v8("fps_on"), "lock_n", v8("lock_n"), "stage", stage0, "->", v8("stage"))
+assert v8("stage") == stage0, "stage changed"

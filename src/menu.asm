@@ -11,6 +11,7 @@ MN_VX       EQU 204                     ; values
 MN_Y0       EQU 92                      ; first item row (Layer 2 rows)
 MN_DY       EQU 12
 MN_ITEMS    EQU 6
+MN_YELLOW   EQU 17
 
 ; menu_main: draw over the shown screen, run until RESUME / BREAK, save if changed
 menu_main:
@@ -29,17 +30,21 @@ mm_f:
         xor     a
         ld      (mn_cur), a
         ld      (mn_next), a
+        NREG    43h, 10h                ; Layer 2 palette entry 17: yellow (highlight)
+        NREG    40h, MN_YELLOW
+        NREG    44h, 0FCh
+        NREG    44h, 0
         call    mn_box
         ld      hl, s_mtitle
         ld      de, 112
         ld      a, 70
         call    mn_text
         ld      hl, s_mhint1
-        ld      de, 90
+        ld      de, 92
         ld      a, 170
         call    mn_text
         ld      hl, s_mhint2
-        ld      de, 90
+        ld      de, 92
         ld      a, 180
         call    mn_text
 mm_loop:
@@ -183,17 +188,16 @@ md_i:
         add     a, a
         add     a, MN_Y0
         ld      (mn_row), a
-        ld      hl, s_nocur
-        ld      a, (mn_cur)
+        ld      a, 0FFh                 ; white, or yellow for the current item
+        ld      hl, mn_cur
+        cp      a
+        ld      a, (hl)
         cp      c
+        ld      a, 0FFh
         jr      nz, md_c
-        ld      hl, s_cur
+        ld      a, MN_YELLOW
 md_c:
-        ld      de, MN_X-8
-        ld      a, (mn_row)
-        call    mn_text
-        pop     bc
-        push    bc
+        ld      (dt_ink+1), a
         ld      a, c                    ; label
         add     a, a
         ld      e, a
@@ -219,6 +223,8 @@ md_c:
         ld      a, c
         cp      MN_ITEMS
         jr      nz, md_i
+        ld      a, 0FFh
+        ld      (dt_ink+1), a
         ret
 
 mn_value:
@@ -345,6 +351,32 @@ ms_q:
         rra
         ld      a, 5
         ret     nc
+        in      a, (1Fh)                ; joystick (Mega Drive pad: bit 7 START)
+        cp      0FFh
+        jr      z, ms_none
+        ld      c, a
+        ld      a, 1
+        bit     3, c                    ; up
+        ret     nz
+        inc     a
+        bit     2, c                    ; down
+        ret     nz
+        inc     a
+        bit     1, c                    ; left
+        ret     nz
+        inc     a
+        bit     0, c                    ; right
+        ret     nz
+        inc     a
+        ld      b, a
+        ld      a, c
+        and     70h                     ; fire buttons
+        ld      a, b
+        ret     nz
+        inc     a
+        bit     7, c                    ; START: close
+        ret     nz
+ms_none:
         xor     a
         ret
 
@@ -448,8 +480,8 @@ cfg_save:
 fn_cfg      DB  "NEXTRUN.CFG", 0
 s_cfmagic   DB  "NRCF", 1
 s_mtitle    DB  "NEXT-RUN  MENU", 0
-s_mhint1    DB  "Q/A MOVE  O/P CHANGE", 0
-s_mhint2    DB  "ENTER/BREAK RESUME", 0
+s_mhint1    DB  "UP/DOWN Q/A  CHANGE O/P", 0
+s_mhint2    DB  "FIRE/ENTER  START/BREAK", 0
 s_cur       DB  ">", 0
 s_nocur     DB  " ", 0
 s_on        DB  "ON ", 0
@@ -466,7 +498,6 @@ s_m3        DB  "ROAD MARKINGS", 0
 s_m4        DB  "HORIZON", 0
 s_m5        DB  "NEXT STAGE", 0
 mn_cur      DB  0
-mn_next     DB  0
 mn_row      DB  0
 mn_now      DS  4
 mn_old      DS  4
