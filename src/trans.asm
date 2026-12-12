@@ -58,7 +58,12 @@ split_trans:
         ldir
         ld      a, PG_NEXT
         call    pal_build
-        ld      a, 1
+        ld      hl, TR_TO               ; colours change at once (the fade is kept for later)
+        ld      de, TR_CUR
+        ld      bc, 256
+        ldir
+        call    pal_write_cur
+        xor     a
         ld      (tr_t), a
         ld      a, (tr_next)
         jp      hz_next0
@@ -240,7 +245,10 @@ tt_e:
 ; tm_lerp: A = B + (A - B) * t / 64 (3-bit channels)
 tm_lerp:
         sub     b
-        ret     z
+        jr      nz, tl_d
+        ld      a, b                    ; no change
+        ret
+tl_d:
         ld      c, 0
         jr      nc, tl_p
         neg
