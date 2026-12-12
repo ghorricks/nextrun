@@ -27,7 +27,6 @@ if os.path.exists(counter):
     if d == today:
         n = int(c)
 n += 1
-open(counter, "w").write(f"{today} {n}\n")
 build_id = f"{today}.{n:02d}"
 label = f"BUILD {build_id}"
 cols = font5x7.columns(label)
@@ -85,6 +84,7 @@ raw, sym = os.path.join(BUILD, "engine_raw.bin"), os.path.join(BUILD, "engine.sy
 r = subprocess.run(["pasmo", "--bin", "engine.asm", raw, sym], cwd=SRC, capture_output=True, text=True)
 if r.returncode:
     sys.exit(r.stdout + r.stderr)
+open(counter, "w").write(f"{today} {n}\n")   # only builds that assemble use a number
 syms = {m.group(1): int(m.group(2), 16) for m in re.finditer(r"^(\w+)\s+EQU\s+0?([0-9A-F]+)H", open(sym).read(), re.M)}
 base = syms["game_lo"]             # pasmo emits from the lowest ORG (the road code at 4600h)
 data = open(raw, "rb").read()

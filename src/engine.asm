@@ -177,7 +177,7 @@ hair_cnt        DB 0
 hair            DB 0
 gear_old        DB 0
 hud_buf         DS 12
-bld_txt         DB "BUILD ", 0,0,0,0,0,0,0,0,0, 0
+bld_txt         DB "BUILD ", 0,0,0,0,0,0,0,0,0,0,0,0
 
 ; ---------------------------------------------------------------------------
         ORG     8000h
@@ -298,13 +298,17 @@ no_dma:
         ld      a, 7Dh
         ld      i, a
         im      2
+        NREG    0C4h, 1                 ; only the screen interrupt, in the Next's
+        NREG    0C5h, 0                 ; hardware IM2 mode: one that arrives while
+        NREG    0C6h, 0                 ; interrupts are off or a DMA runs waits
+        NREG    0C0h, 1                 ; (it isn't lost), so the music keeps time
         call    start_stage
         ld      hl, s_bldp              ; "BUILD yymmdd.xx" (the variables start zeroed)
         ld      de, bld_txt
         ld      bc, 6
         ldir
         ld      hl, BUILD_ID+8
-        ld      bc, 9
+        ld      bc, 11                  ; the id and its 0 (up to "yymmdd.xxx")
         ldir
         ld      hl, s_blank             ; clear the loading messages
         call    message
@@ -1334,7 +1338,7 @@ dt_text:
         jr      c, dtt_b
         cp      240
         jr      nc, dtt_b
-        xor     a
+        ld      a, (dt_bgin)        ; in the frame: black, or the menu's blue
         jr      dtt_s
 dtt_b:
         ld      a, BAND
@@ -1489,6 +1493,7 @@ dc_s:
 dt_base DB      0
 dt_row  DB      4
 dt_bg   DB      0
+dt_bgin DB      0
 dt_trans DB     0
 dt_cbase DB     16                      ; text colours: 17-23 normal, 24-30 highlight
 font_ok DB      0                       ; the arcade's font is in

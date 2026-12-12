@@ -188,7 +188,7 @@ ht_lz:
         djnz    ht_lz
 ht_lzd:
         ld      hl, s_score
-        ld      de, 160-14*4
+        ld      de, 160-14*4-8
         call    draw_text
 ht_lap:
         ; LAP m'ss"cc

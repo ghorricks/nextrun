@@ -23,7 +23,7 @@ check_update:
         ; reply starts with the build id: 9 characters "yymmdd.xx"
         ld      hl, NETBUF
         ld      de, BUILD_ID+8          ; after "NRBUILD:"
-        ld      b, 9
+        ld      b, 7                    ; "yymmdd." first
 cu_cmp:
         ld      a, (de)
         cp      (hl)
@@ -32,6 +32,28 @@ cu_cmp:
         inc     hl
         inc     de
         djnz    cu_cmp
+        ; that day's build: more digits is newer, then digit by digit
+        push    hl
+        call    cu_len
+        ld      b, c                    ; B = theirs
+        ex      de, hl
+        call    cu_len                  ; C = ours
+        ex      de, hl
+        pop     hl
+        ld      a, b
+        or      a
+        jr      z, cu_same
+        cp      c
+        jr      c, cu_same
+        jr      nz, cu_newer
+cu_c2:
+        ld      a, (de)
+        cp      (hl)
+        jr      c, cu_newer
+        jr      nz, cu_same
+        inc     hl
+        inc     de
+        djnz    cu_c2
 cu_same:
         ld      hl, s_blank
         jp      message
@@ -45,7 +67,22 @@ cu_newer:
         ; "UPDATE TO yymmdd.xx?  Y = DOWNLOAD  N = PLAY"
         ld      hl, NETBUF
         ld      de, s_upd_ver
-        ld      bc, 9
+cn_l:
+        ld      a, (hl)                 ; the id: digits and '.'
+        cp      '.'
+        jr      z, cn_c
+        sub     '0'
+        cp      10
+        jr      nc, cn_d
+        ld      a, (hl)
+cn_c:
+        ld      (de), a
+        inc     hl
+        inc     de
+        jr      cn_l
+cn_d:
+        ld      hl, s_upd_end
+        ld      bc, s_upd_z-s_upd_end
         ldir
         ld      hl, s_upd
         call    message
@@ -276,3 +313,23 @@ cmd_end:
         xor     a
         ld      (de), a
         ret
+
+; cu_len: C = how many digits at HL
+cu_len:
+        push    hl
+        ld      c, 0
+cul_l:
+        ld      a, (hl)
+        sub     '0'
+        cp      10
+        jr      nc, cul_d
+        inc     c
+        inc     hl
+        jr      cul_l
+cul_d:
+        pop     hl
+        ret
+s_upd       DB "UPDATE TO "
+s_upd_ver   DB "000000.00?  Y = DOWNLOAD   N = PLAY", 0, 0, 0, 0, 0, 0
+s_upd_end   DB "?  Y = DOWNLOAD   N = PLAY", 0
+s_upd_z:

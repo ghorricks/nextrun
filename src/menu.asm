@@ -30,13 +30,15 @@ mm_f:
         xor     a
         ld      (mn_cur), a
         ld      (mn_next), a
+        ld      a, BAND                 ; blue box, text drawn on blue
+        ld      (dt_bgin), a
         call    mn_box
         ld      hl, s_mtitle            ; title, and the build at the right
         ld      de, 56
         ld      a, 68
         call    mn_text
         ld      hl, bld_txt+6
-        ld      de, 279-8-9*8
+        ld      de, 279-8-10*8
         ld      a, 68
         call    mn_text
         ld      hl, s_mhint1
@@ -92,6 +94,8 @@ mm_set:
         call    mn_change               ; A = item, B = key
         jr      mm_loop
 mm_exit:
+        xor     a
+        ld      (dt_bgin), a
         call    mn_release
         NREG    50h, 0FFh
         ld      a, 4                    ; the HUD's text row
@@ -339,7 +343,7 @@ mn_text:
         ld      (dt_row), a
         jp      dt_char
 
-; mn_box: black box over the shown screen, x 40..279, rows 62..190
+; mn_box: blue box over the shown screen, x 40..279, rows 62..190
 mn_box:
         ld      de, 40
 mb_col:
@@ -359,7 +363,7 @@ mb_col:
         ld      l, 62
         ld      b, 136
 mb_row:
-        ld      (hl), 0
+        ld      (hl), BAND
         inc     l
         djnz    mb_row
         inc     de
