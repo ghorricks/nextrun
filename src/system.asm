@@ -80,20 +80,20 @@ load_data:
         call    message
         ld      ix, fn_dat
         call    f_open_r
-        jr      c, ld_missing
+        jp      c, ld_missing
         ld      (fh), a
         ld      ix, NETBUF
         ld      bc, 16
         rst     8
         DB      F_READ
-        jr      c, ld_bad
+        jp      c, ld_bad
         ld      hl, NETBUF
         ld      de, s_magic
         ld      b, 5
 ld_mag:
         ld      a, (de)
         cp      (hl)
-        jr      nz, ld_bad
+        jp      nz, ld_bad
         inc     hl
         inc     de
         djnz    ld_mag
@@ -107,6 +107,9 @@ ld_mag:
         ld      a, (hl)                 ; page count
         ld      (ld_count), a
 ld_loop:
+        ld      a, (ld_page)
+        cp      HZ_DIR_PAGE             ; horizon directory: keep it, the blocks load on demand
+        jr      z, ld_hz
         ld      a, (ld_page)            ; stage pages (46-90) all pass through page 46:
         cp      STAGE_PAGE0             ; start_stage loads the one it needs
         jr      c, ld_pg
@@ -132,6 +135,22 @@ ld_pg:
         ld      hl, ld_count
         dec     (hl)
         jr      nz, ld_loop
+        ld      a, (fh)
+        call    f_close
+        ld      hl, s_blank
+        jp      message
+ld_hz:
+        NREG    57h, STAGE_PAGE0
+        ld      a, (fh)
+        ld      ix, 0E000h
+        ld      bc, 2000h
+        rst     8
+        DB      F_READ
+        jr      c, ld_bad
+        ld      hl, 0E000h+16
+        ld      de, hz_dir
+        ld      bc, 30
+        ldir
         ld      a, (fh)
         call    f_close
         ld      hl, s_blank
@@ -172,7 +191,14 @@ load_stage:
         add     a, 6                    ; the stage's first page in the file
 ; load_block: 3 pages of NEXTRUN.DAT from file page A (0 = page 40) into 46-48
 load_block:
+        ld      bc, 3*256+STAGE_PAGE0
+; load_pages: B pages from file page A into pages C..
+load_pages:
         ld      (lb_index), a
+        ld      a, b
+        ld      (lb_count), a
+        ld      a, c
+        ld      (lb_dest), a
         di
         ld      ix, fn_dat
         call    f_open_r
@@ -201,7 +227,7 @@ load_block:
         rst     8
         DB      F_SEEK
         jr      c, ls_close
-        ld      a, STAGE_PAGE0
+        ld      a, (lb_dest)
 ls_page:
         push    af
         NREGA   57h
@@ -214,7 +240,8 @@ ls_page:
         jr      c, ls_close
         ld      a, b
         inc     a
-        cp      STAGE_PAGE0+3
+        ld      hl, lb_count
+        dec     (hl)
         jr      nz, ls_page
 ls_close:
         ld      a, (fh)
@@ -223,6 +250,8 @@ ls_fail:
         jp      ints_back
 
 lb_index    DB 0
+lb_count    DB 0
+lb_dest     DB 0
 ld_built    DB 0
 msg_a_only  DB 0
 ld_page     DB 0

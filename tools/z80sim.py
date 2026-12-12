@@ -100,7 +100,8 @@ class Next:
                 sa = src + r * d["stra"]
                 for k in range(max(1, d["rowlen"])):
                     p = a + k - 0x40000
-                    if not 9 * 0x4000 <= p < 19 * 0x4000:     # Layer 2 banks 9-18 only
+                    if not (9 * 0x4000 <= p < 19 * 0x4000 or 107 * 0x2000 <= p < 118 * 0x2000):
+                        # Layer 2 banks 9-18 and the horizon rings (pages 107-117) only
                         raise RuntimeError(f"DMA write outside Layer 2: {a + k:06X}")
                     if f == 0x0B:
                         self.ram[p] = d["fill"]

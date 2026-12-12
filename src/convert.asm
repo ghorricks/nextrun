@@ -13,7 +13,8 @@ PG_ROM0     EQU 72
 PG_ROAD     EQU 88
 PG_SPR      EQU 92
 PG_OUT      EQU 33
-DAT_PAGES   EQU 58
+DAT_PAGES   EQU 59                      ; written first (header count fixed by hz_build)
+DAT_TOTAL   EQU 125                     ; with the horizon blocks (progress only)
 PG_PATS     EQU 36                      ; car patterns built here (3 pages: 36-38)
 
 ; tables live in the input-buffer page (slot 7) while inflating
@@ -58,10 +59,11 @@ build_data:
         ld      hl, s_badzip
         jp      nz, bdat_failc
         call    map_std
-        ld      a, (zfh)
-        call    f_close
-        ; write NEXTRUN.DAT
+        ; write NEXTRUN.DAT, then the horizon blocks (zip pass 3)
         call    write_dat
+        ld      hl, s_writefail
+        jp      c, bdat_failc
+        call    hz_pass
         ret     nc
         ld      hl, s_writefail
         jr      bdat_fail
@@ -187,6 +189,9 @@ zp_find:
         cp      1
         jr      z, zf_go
         ld      iy, zp_table2
+        cp      2
+        jr      z, zf_go
+        ld      iy, zp_table3
 zf_go:
         ld      a, 1
 zf_l:
@@ -227,8 +232,11 @@ zf_bit  DB      0
 ; zp_sink: set the sink from entry IY. Carry if nothing to store.
 ; pass 1 entry: crc(4), page, offset, stride, size/32K
 ; pass 2 entry: crc(4), file index 0-7
+; pass 3 entry: crc(4), page, offset, stride, 0 = 32K tile ROM / 1 = CPU 0 bytes 30000h-3BFFFh
 zp_sink:
         ld      a, (zp_pass)
+        cp      3
+        jr      z, zs_hz
         cp      1
         jr      nz, zs_spr
         ld      hl, 0
@@ -253,6 +261,33 @@ zp_sink:
         ld      h, a                    ; 32K -> 8000h
         ld      l, 0
         ld      (sk_left), hl
+        or      a
+        ret
+zs_hz:
+        ld      a, (iy+4)
+        ld      (sk_page), a
+        ld      l, (iy+5)
+        ld      h, 0C0h
+        ld      (sk_ptr), hl
+        ld      l, (iy+6)
+        ld      h, 0
+        ld      (sk_stride), hl
+        xor     a
+        ld      (sk_skip), a
+        ld      (sk_skip+2), a
+        ld      (sk_left), a
+        ld      (sk_left+2), a
+        ld      a, (iy+7)
+        or      a
+        ld      a, 80h                  ; tile ROM: all 8000h bytes
+        ld      b, 0
+        jr      z, zs_h3
+        ld      a, 60h                  ; CPU 0 file: 6000h bytes from 8000h
+        ld      b, 80h
+zs_h3:
+        ld      (sk_left+1), a
+        ld      a, b
+        ld      (sk_skip+1), a
         or      a
         ret
 zs_spr:
@@ -464,6 +499,7 @@ spr_hi      DW 0, 0
 
 zp_table1   EQU ZP_TABLE1
 zp_table2   EQU ZP_TABLE2
+zp_table3   EQU ZP_TABLE3
 
 zp_pass     DB 0
 zp_found    DB 0, 0
@@ -664,11 +700,31 @@ wd_st:
         call    b_split_path
         call    out_write
         ret     c
+        ; horizon directory: written again by hz_build (the file stays open)
+        call    out_clear
+        jp      out_write
+
+; hz_pass: tile ROMs and the tilemaps' part of CPU 0 (zip pass 3), then hz_build
+hz_pass:
+        ld      a, 3
+        ld      (zp_pass), a
+        xor     a
+        ld      (zp_found), a
+        call    zip_pass
+        ld      a, (zp_found)
+        cp      0FFh                    ; 8 files
+        ld      hl, s_badzip
+        jp      nz, bdat_failc
         call    map_std
-        ld      a, (dfh)
+        ld      a, (zfh)
         call    f_close
-        or      a
-        ret
+        NREG    56h, 0                  ; the builder: bank 0 -> 6000h
+        NREG    57h, 1
+        ld      hl, HZCV_STORE
+        ld      de, hzcv_lo
+        ld      bc, hzcv_hi - hzcv_lo
+        ldir
+        jp      hz_build
 
 out_clear:
         NREG    57h, PG_OUT
@@ -712,7 +768,7 @@ ow_pg:
         ld      d, 100
         MULDE
         ex      de, hl
-        ld      c, DAT_PAGES
+        ld      c, DAT_TOTAL
         call    div16_8                 ; HL = percent
         ld      a, l
         ld      b, '0'-1

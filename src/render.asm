@@ -68,6 +68,15 @@ rn_line:
         ld      (hl), a
         and     3Fh
         add     a, 64
+        ld      hl, dma_ok              ; whole line: one blitter fill
+        bit     0, (hl)
+        jr      z, rn_cpu
+        ld      (mr_col), a
+        ld      de, 0
+        ld      bc, 320
+        call    mr_dma
+        jr      rn_next
+rn_cpu:
         ld      hl, 0
         ld      (seg_x0), hl
         ld      hl, 320

@@ -10,7 +10,7 @@ import struct
 import romdata
 
 PAGE = 0x2000
-DATA_FMT = 6                          # NEXTRUN.DAT format; the engine refuses other versions
+DATA_FMT = 7                          # NEXTRUN.DAT format; the engine refuses other versions
 DATA_FIRST, DATA_LAST = 40, 97
 CAR_PAGE0, CAR_INFO_PAGE = 91, 94
 HEIGHT_PAGE, COLOUR_PAGE, RUNS_PAGE, STAGE_PAGE0 = 40, 42, 44, 46
@@ -138,15 +138,34 @@ def split_pages(rom0, rom1):
     return [bytes(info), bytes(path[:PAGE]), bytes(path[PAGE:])], lvl
 
 
+HZ_DIR_PAGE = 98                 # horizon directory; stage blocks follow (loaded on demand)
+
+
+def horizon_pages(rom_path, rom0):
+    """Directory page then each stage's horizon block. Directory: "NRHZ", then per stage
+    (file page index of the block, 0 = page 40; page count) at 16 + 2 * stage."""
+    import horizon
+    blocks = horizon.all_blocks(rom_path, rom0)
+    d = bytearray(PAGE)
+    d[0:4] = b"NRHZ"
+    out, idx = [], HZ_DIR_PAGE + 1 - DATA_FIRST
+    for i, b in enumerate(blocks):
+        d[16 + 2 * i], d[17 + 2 * i] = idx, len(b) // PAGE
+        for k in range(0, len(b), PAGE):
+            out.append(b[k:k + PAGE])
+        idx += len(b) // PAGE
+    return [bytes(d)] + out
+
+
 def write_dat(pages, path):
     """NEXTRUN.DAT: 16-byte header ("NRDAT", format, first page, count) then the 8K pages."""
-    n = DATA_LAST - DATA_FIRST + 1
+    n = max(pages) - DATA_FIRST + 1
     hdr = bytearray(16)
     hdr[0:5] = b"NRDAT"
     hdr[5], hdr[6], hdr[7] = DATA_FMT, DATA_FIRST, n
     with open(path, "wb") as f:
         f.write(hdr)
-        for pg in range(DATA_FIRST, DATA_LAST + 1):
+        for pg in range(DATA_FIRST, DATA_FIRST + n):
             f.write(pages.get(pg, bytes(PAGE)))
 
 
@@ -173,4 +192,6 @@ def all_pages(rom_path):
     sp, _ = split_pages(rom0, rom1)
     for k, pg in enumerate(sp):
         pages[SPLIT_PAGE0 + k] = pg
+    for k, pg in enumerate(horizon_pages(rom_path, rom0)):
+        pages[HZ_DIR_PAGE + k] = pg
     return pages, levels, rom0, rom1

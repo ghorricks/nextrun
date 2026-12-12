@@ -315,7 +315,9 @@ next_level:
         add     a, 6                    ; its first page in NEXTRUN.DAT
         call    load_block
         call    stage_pal
-        jp      track_in
+        call    hz_load
+        call    track_in
+        jp      hz_target
 
 ; reload_stage1: after the last row, back to stage 1 from the start
 reload_stage1:

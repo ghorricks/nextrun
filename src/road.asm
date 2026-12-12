@@ -231,6 +231,7 @@ pipeline:
         jr      z, pl_nc
         ld      a, 1
         ld      (x_due), a
+        call    hz_target               ; horizon scroll target from the path
 pl_nc:
         ld      a, (x_first)
         or      a

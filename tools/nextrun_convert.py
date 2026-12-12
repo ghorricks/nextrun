@@ -26,7 +26,7 @@ def main():
     a = ap.parse_args()
     pages, levels, rom0, rom1 = pack.all_pages(a.roms)
     pack.write_dat(pages, a.out)
-    print(f"wrote {a.out} (data format {pack.DATA_FMT}, {pack.DATA_LAST - pack.DATA_FIRST + 1} pages)")
+    print(f"wrote {a.out} (data format {pack.DATA_FMT}, horizon blocks included)")
     if a.preview:
         import subprocess
         subprocess.run([sys.executable, os.path.join(HERE, "ref_preview.py"), a.roms, str(a.preview - 1)], check=True)

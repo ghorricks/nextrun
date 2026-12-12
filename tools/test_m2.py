@@ -12,6 +12,12 @@ from arcade_road import ArcadeRoad, s16
 ROM, NEX, SYM = sys.argv[1], sys.argv[2], sys.argv[3]
 FRAMES = int(sys.argv[4]) if len(sys.argv) > 4 else 6
 pages, levels, r0, r1 = pack.all_pages(ROM)
+import horizon
+HZ_BLOCKS = []
+_d = pages[pack.HZ_DIR_PAGE]
+for _i in range(15):
+    _p, _n = _d[16 + 2 * _i], _d[17 + 2 * _i]
+    HZ_BLOCKS.append(b"".join(pages[40 + _p + _k] for _k in range(_n)))
 WIN = pages[40] + pages[41]
 COLS = pages[42] + pages[43]
 RUNS = pages[44] + pages[45]
@@ -176,6 +182,18 @@ while frames_checked < FRAMES and budget < 400_000_000:
         print("   overlap lines drawn by the blitter so far:", MERGE_HITS[0], {v[0]: v[1] for v in MCOUNT.values()})
         rd.pos_fine = (rd.pos_fine & ~31) | (v8("sp_ph") & 31)   # stripes: the engine's sped-up phase
         ref = next_render.render_indices(rd, RUNS)
+        if v8("hz_on"):
+            sc = horizon.Scroll()
+            sc.h_scr = v32("hz_hscr")
+            sc.hb = s("hz_hb")
+            road_top = next((y for y in range(224) if rd.lines.get(y) is not None), 224)
+            cols = [[0] * 256 for _ in range(320)]
+            for x in range(320):
+                for y in range(256):
+                    cols[x][y] = ref[y * 320 + x]
+            horizon.render(cols, HZ_BLOCKS[v8("stage")], sc, road_top)
+            ref = bytearray(cols[x][y] for y in range(256) for x in range(320))
+            print(f"   horizon: x0 front {sc.fg_x0()} back {sc.bg_x0()} bottom {sc.bottom()} road {road_top}")
         # road 1's palette entries 9-16 hold the same colours as road 0's 1-8
         same = lambda c: c - 8 if 9 <= c <= 16 else c
         diff = [i for i in range(320 * 256) if same(z[i]) != same(ref[i]) and 16 <= i // 320 < 240]

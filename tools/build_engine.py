@@ -53,7 +53,22 @@ with open(os.path.join(SRC, "build.inc"), "w") as f:
     f.write("            DB 0,0,0,0\nZP_TABLE2:\n")
     for name, off, crc in sprites.SPRITE_ROMS:
         f.write(f"            DB {crc_db(crc)}, {(off >> 19) * 4 + (off & 3)}, 0,0,0 ; {name}\n")
+    f.write("            DB 0,0,0,0\nZP_TABLE3:\n")
+    import horizon
+    for p, off, name, crc in horizon.TILE_ROMS:
+        f.write(f"            DB {crc_db(crc)}, PG_PLANE+{p * 8 + off // 0x2000}, 0, 1, 0 ; {name}\n")
+    for name, (rom, off, crc) in romdata.PROGRAM_ROMS.items():
+        if rom == "rom0" and off >= 0x20000:
+            f.write(f"            DB {crc_db(crc)}, PG_HZMAP, {off & 1}, 2, 1 ; {name} (30000h-3BFFFh)\n")
     f.write("            DB 0,0,0,0\n")
+    # horizon builder: stage ids, palette patches per stage, first block's file page index
+    f.write("HZ_SID      DB " + ",".join(str(s) for s in romdata.STAGE_ORDER) + "\n")
+    f.write("HZ_PATCH:\n")
+    for sid in romdata.STAGE_ORDER:
+        ps = horizon.PAL_PATCH.get(romdata.STAGE_MAPPING_USA[sid], [])
+        f.write("            DB " + ",".join([str(len(ps))] + [f"{n},{s & 255},{s >> 8},{(d // 2) & 255},{(d // 2) >> 8}" for n, s, d in ps]) + "\n")
+    import pack
+    f.write(f"HZ_FIRST    EQU {pack.HZ_DIR_PAGE + 1 - pack.DATA_FIRST}\n")
     q = [min(7, round(round(c * 255 / 31) * 7 / 255)) for c in range(32)]
     f.write("Q53_TAB     DB " + ",".join(map(str, q)) + "\n")
 with open(os.path.join(SRC, "font.inc"), "w") as f:
@@ -77,6 +92,12 @@ store = syms["GAME_STORE"] - 0x8000
 if syms["data_end"] > syms["GAME_STORE"] or store + len(game) > 0x8000:
     sys.exit("bank 0: road code store overlaps the data or runs past FFFFh")
 engine[store:store + len(game)] = game
+# the horizon builder travels in bank 0 at HZCV_STORE; hz_pass copies it to 6000h
+hz = data[syms["hzcv_lo"] - base:syms["hzcv_hi"] - base]
+hstore = syms["HZCV_STORE"] - 0x8000
+if store + len(game) > hstore or hstore + len(hz) > 0x8000:
+    sys.exit("bank 0: horizon builder store overlaps the road code or runs past FFFFh")
+engine[hstore:hstore + len(hz)] = hz
 engine = bytes(engine)
 open(os.path.join(BUILD, "engine.bin"), "wb").write(engine)
 open(os.path.join(BUILD, "build_id.txt"), "w").write(build_id + "\n")

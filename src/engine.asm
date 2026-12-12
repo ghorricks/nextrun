@@ -50,6 +50,7 @@ COLTAB      EQU 7B00h          ; colour tables col0 / col1 (one page, for fast l
 col0        EQU COLTAB
 col1        EQU COLTAB+8
 CARINFO     EQU 7500h          ; car / passenger sprite info from NEXTRUN.DAT (512 bytes)
+HZ_DIR_PAGE EQU 98             ; horizon directory in NEXTRUN.DAT
 CAR_PAGE0   EQU 91             ; sprite patterns (2 pages)
 CAR_INFO_PG EQU 94
 
@@ -232,6 +233,7 @@ no_dma:
         ld      (lock_n), a
         ld      (lock_old), a
         call    hud_reset
+        call    hz_probe                ; horizon: 2MB and the blitter
         call    clear_layer2
         call    draw_build
         call    check_update            ; online: offer a newer engine build
@@ -265,6 +267,7 @@ main_loop:
         call    car_slope               ; car frames for uphill (arcade test)
         call    pipeline
         call    render
+        call    hz_draw                 ; horizon over the sky
         call    draw_hud
         call    request_flip
         jr      main_loop
@@ -889,6 +892,7 @@ start_stage:
         ld      (route_sel), a
         call    load_stage              ; this stage's 3 pages from NEXTRUN.DAT into 46-48
         call    stage_pal
+        call    hz_load                 ; its horizon (2MB)
         ; reset road state
         ld      hl, road_pos
         ld      de, road_pos+1
@@ -910,7 +914,8 @@ start_stage:
         ; road heights for the first frame: three road updates, as CannonBall does
         call    road_tick
         call    road_tick
-        jp      road_tick
+        call    road_tick
+        jp      hz_target               ; horizon scroll target for the start
 
 ; stage_pal: Layer 2 palette (9-bit) from the stage info page (46):
 ; 0 black, 1-16 road, 32-47 ground, 64-127 sky, 255 white
@@ -1366,6 +1371,7 @@ up_rw:
         call    physics
         call    move
         call    road_tick               ; hills: stepped every tick, like the arcade
+        call    hz_tick                 ; horizon scroll
         pop     hl
         ld      a, (hl)
         jr      up_tl
@@ -1685,6 +1691,7 @@ or_yes:
         INCLUDE "merge.asm"
         INCLUDE "split.asm"
         INCLUDE "images.asm"
+        INCLUDE "horizon.asm"
 
 code_end:
         IF      code_end > 0BF00h
@@ -1700,6 +1707,18 @@ copy_game:
         ld      bc, game_hi - game_lo
         ldir
         ret
+
+; ---------------------------------------------------------------------------
+; Horizon block builder (run once by the converter): assembled for 6000h, carried in
+; bank 0 at HZCV_STORE, copied in by hz_pass
+HZCV_STORE  EQU 0E400h
+        ORG     6000h
+hzcv_lo:
+        INCLUDE "horizon_cv.asm"
+hzcv_hi:
+        IF      hzcv_hi > 7500h
+        .ERROR  horizon builder too large for 6000h-74FFh
+        ENDIF
 
 ; ---------------------------------------------------------------------------
 ; In-game road code: assembled for 4600h-5AFFh in bank 5 (ULA screen memory: the ULA
