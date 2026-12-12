@@ -204,11 +204,11 @@ ld_fp:
         inc     hl
         NREGA   44h
         djnz    ld_fp
-        NREG    40h, 23                 ; the glyphs' black outline (colour 7): the darkest
-        NREG    44h, 0                  ; blue, so it stands out from the black behind
+        NREG    40h, 23                 ; the glyphs' black outline (colour 7): a dark
+        NREG    44h, 1                  ; blue (0, 0, 3), so it stands out from the black
         NREG    44h, 1
         NREG    40h, 30
-        NREG    44h, 0
+        NREG    44h, 1
         NREG    44h, 1
         ld      a, 1
         ld      (font_ok), a
@@ -233,8 +233,14 @@ ld_missing:
         ld      a, 0
         ld      (msg_a_only), a
         jr      c, ld_halt
+        ld      hl, 6000h               ; the builder ran from bank 5's tables at 6000h:
+        ld      de, 6001h               ; leave them as a normal start finds them
+        ld      bc, 7500h-6000h-1
+        ld      (hl), 0
+        ldir
         call    clear_layer2
-        call    draw_build
+        ld      hl, draw_build
+        call    b0_call
         call    hud_reset
         jp      load_data
 ld_stop:

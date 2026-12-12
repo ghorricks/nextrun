@@ -17,27 +17,6 @@ HZ_STAGES   EQU 15                      ; stages with a horizon (15 = all)
 PG_HZ2      EQU 118                     ; second block (stage changes)
 PG_HZ_TOP   EQU 128                     ; last page used (2MB test)
 
-; hz_probe: horizon only with the blitter and RAM up to page 117
-hz_probe:
-        xor     a
-        ld      (hz_ok), a
-        ld      a, (dma_ok)
-        or      a
-        ret     z
-        NREG    57h, PG_HZ_TOP
-        ld      hl, 0E000h
-        ld      (hl), 5Ah
-        ld      a, (hl)
-        cp      5Ah
-        ret     nz
-        ld      (hl), 0A5h
-        ld      a, (hl)
-        cp      0A5h
-        ret     nz
-        ld      a, 1
-        ld      (hz_ok), a
-        ret
-
 ; hz_load: this stage's horizon at once (stage start; hzload.asm in bank 0)
 hz_load:
         ld      hl, hz_load0

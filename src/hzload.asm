@@ -252,3 +252,25 @@ hl_st       DB  0
 hl_ar       DB  0
 hl_np       DB  0
 hl_dl       DB  0
+
+; hz_probe: horizon only with the blitter and RAM up to page 117
+hz_probe:
+        xor     a
+        ld      (hz_ok), a
+        ld      a, (dma_ok)
+        or      a
+        ret     z
+        NREG    57h, PG_HZ_TOP
+        ld      hl, 0E000h
+        ld      (hl), 5Ah
+        ld      a, (hl)
+        cp      5Ah
+        ret     nz
+        ld      (hl), 0A5h
+        ld      a, (hl)
+        cp      0A5h
+        ret     nz
+        ld      a, 1
+        ld      (hz_ok), a
+        ret
+

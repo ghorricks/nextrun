@@ -318,7 +318,11 @@ next_level:
         add     a, 6                    ; its first page in NEXTRUN.DAT
         call    load_block              ; colours and horizon changed during the split
         call    track_in
-        jp      hz_target
+        call    hz_target
+        ld      hl, route_next          ; the route map
+        call    b0_call
+        ld      hl, stage_hud
+        jp      b0_call
 
 ; reload_stage1: after the last row, back to stage 1 from the start
 reload_stage1:

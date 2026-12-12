@@ -182,7 +182,7 @@ def font_page(planes, rom0):
     pal = bytearray()
     for p in FONT_PALS:
         for c in range(1, 8):
-            pal += bytes(nreg9(q9(romdata.sega_colour(rom0.r16(HUD_PAL + p * 16 + c * 2, False)))))
+            pal += nreg9(romdata.sega_colour(rom0.r16(HUD_PAL + p * 16 + c * 2, False)))
     return bytes(flags), bytes(pal), bytes(glyphs), bytes(pixels)
 
 

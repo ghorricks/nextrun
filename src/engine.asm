@@ -134,6 +134,7 @@ brk_now         DB 0
 brk_old         DB 0
 mn_next         DB 0
 tr_t            DB 0                    ; stage change tick (0 = none)
+route_hist      DS 5                    ; column taken in each pyramid row (FFh = not yet)
 hz_voff         DB 0                    ; horizon pushed down (unused now)
 lock_mark       DB 0
 hud_sig_a       DS 5                    ; HUD last drawn in each buffer: speed, gear, fps, lock
@@ -242,12 +243,14 @@ no_dma:
         ld      (lock_n), a
         ld      (lock_old), a
         call    hud_reset
-        call    hz_probe                ; horizon: 2MB and the blitter
+        ld      hl, hz_probe            ; horizon: 2MB and the blitter
+        call    b0_call
         ld      a, 1                    ; menu defaults (NEXTRUN.CFG may change them)
         ld      (fps_on), a
         ld      (hz_user), a
         call    clear_layer2
-        call    draw_build
+        ld      hl, draw_build
+        call    b0_call
         call    check_update            ; online: offer a newer engine build
         call    copy_game               ; in-game road code into bank 5 (after the OS's messages)
         call    load_data               ; NEXTRUN.DAT (made from the user's ROMs) into pages 40+
@@ -278,6 +281,8 @@ no_dma:
         ldir
         ld      hl, bld_txt
         call    message
+        ld      hl, stage_hud           ; the message wiped the band
+        call    b0_call
         ld      a, 1
         ld      (game_on), a
         ei
@@ -934,7 +939,11 @@ start_stage:
         call    road_tick
         call    road_tick
         call    road_tick
-        jp      hz_target               ; horizon scroll target for the start
+        call    hz_target               ; horizon scroll target for the start
+        ld      hl, route_set           ; stage number and route map (bottom left)
+        call    b0_call
+        ld      hl, stage_hud
+        jp      b0_call
 
 ; stage_pal: Layer 2 palette (9-bit) from the stage info page (46):
 ; 0 black, 1-16 road, 32-47 ground, 64-127 sky, 255 white
@@ -942,54 +951,6 @@ stage_pal:
         ld      hl, pal_now             ; this stage's colours at once (trans.asm)
         jp      b0_call
 
-; draw_build: build label centred in the bottom letterbox (rows 245..251) of both screens
-draw_build:
-        ld      a, 18                   ; screen A first 8K page
-        call    db_screen
-        ld      a, 28                   ; screen B
-db_screen:
-        ld      (db_page), a
-        ld      hl, BUILD_BMP
-        ld      de, 160-BUILD_W/2       ; x
-        ld      b, BUILD_W
-db_col:
-        push    bc
-        push    hl
-        ; page = base + x >> 5, address = (x & 31) << 8 + 245
-        ld      a, e
-        and     0E0h
-        or      d
-        rlca
-        rlca
-        rlca
-        ld      c, a
-        ld      a, (db_page)
-        add     a, c
-        NREGA   50h
-        ld      a, e
-        and     1Fh
-        ld      h, a
-        ld      l, 245
-        pop     bc                      ; BC = bitmap pointer
-        push    bc
-        ld      a, (bc)
-        ld      c, 7
-db_row:
-        rrca
-        jr      nc, db_off
-        ld      (hl), 0FFh
-db_off:
-        inc     l
-        dec     c
-        jr      nz, db_row
-        pop     hl
-        inc     hl
-        inc     de
-        pop     bc
-        djnz    db_col
-        NREG    50h, 0FFh
-        ret
-db_page DB      0
 
 ; ---------------------------------------------------------------------------
 ; draw_hud: speed (top left) and gear (top right) in the top letterbox of the back screen
@@ -1954,6 +1915,7 @@ game_hi:
         INCLUDE "menu.asm"
         INCLUDE "trans.asm"
         INCLUDE "hzload.asm"
+        INCLUDE "stghud.asm"
 data_end:
         IF      data_end > 0D000h
         .ERROR  bank 0 code and data run into the road code store
