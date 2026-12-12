@@ -314,8 +314,8 @@ next_level:
         add     a, b
         add     a, 6                    ; its first page in NEXTRUN.DAT
         call    load_block
-        call    stage_pal
-        call    hz_load
+        ld      hl, pal_fade            ; colours fade, the horizon swaps out of sight
+        call    b0_call
         call    track_in
         jp      hz_target
 

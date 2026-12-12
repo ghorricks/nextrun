@@ -360,7 +360,10 @@ hz_layer:
         call    ring_update
         ; rows: bottom = hb + 10, top = bottom - 8h; visible [max(top, 0), min(bottom, road))
         ld      hl, (hz_hb)
-        ld      de, 10
+        ld      a, (hz_voff)            ; pushed down during a stage change
+        add     a, 10
+        ld      e, a
+        ld      d, 0
         add     hl, de
         push    hl                      ; bottom
         ld      a, (ix+0)

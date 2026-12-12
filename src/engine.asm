@@ -131,7 +131,9 @@ fps_on          DB 1                    ; menu settings (NEXTRUN.CFG)
 hz_user         DB 1
 brk_now         DB 0
 brk_old         DB 0
-mn_next         DB 0                    ; menu: go to the next stage on resume
+mn_next         DB 0
+tr_t            DB 0                    ; stage change tick (0 = none)
+hz_voff         DB 0                    ; horizon pushed down by the change                    ; menu: go to the next stage on resume
 lock_mark       DB 0
 hud_sig_a       DS 5                    ; HUD last drawn in each buffer: speed, gear, fps, lock
 hud_sig_b       DS 5                    ; 1 once IM2 is set up and interrupts are on
@@ -930,29 +932,8 @@ start_stage:
 ; stage_pal: Layer 2 palette (9-bit) from the stage info page (46):
 ; 0 black, 1-16 road, 32-47 ground, 64-127 sky, 255 white
 stage_pal:
-        NREG    57h, STAGE_PAGE0
-        NREG    43h, 10h
-        NREG    40h, 0
-        xor     a
-        NREGA   44h
-        NREGA   44h
-        ld      hl, 0E000h+I_PAL
-        ld      b, 32
-        call    pal_out
-        NREG    40h, 32
-        ld      hl, 0E000h+I_GND
-        ld      b, 32
-        call    pal_out
-        NREG    40h, 64
-        ld      hl, 0E000h+I_SKY
-        ld      b, 128
-        call    pal_out
-        NREG    40h, 0FFh               ; 255: white, for on-screen text
-        ld      a, 0FFh
-        NREGA   44h
-        ld      a, 1
-        NREGA   44h
-        ret
+        ld      hl, pal_now             ; this stage's colours at once (trans.asm)
+        jp      b0_call
 
 ; draw_build: build label centred in the bottom letterbox (rows 245..251) of both screens
 draw_build:
@@ -1439,6 +1420,11 @@ up_rw:
         call    move
         call    road_tick               ; hills: stepped every tick, like the arcade
         call    hz_tick                 ; horizon scroll
+        ld      a, (tr_t)               ; stage change: colours and horizon
+        or      a
+        jr      z, $+8
+        ld      hl, tr_tick
+        call    b0_call
         pop     hl
         ld      a, (hl)
         jr      up_tl
@@ -1623,32 +1609,89 @@ ph_nr:
         ld      (car_x), hl
         call    keep_on_road            ; the car moves with its road as the width changes
         call    car_anim
-        ; cornering push: car_x += curv * speed / 1024
-        ld      hl, (road_pos+2)
-        ld      de, 3
-        add     hl, de
-        ld      de, CURV
-        add     hl, de
-        ld      a, (hl)
-        ld      e, a
-        ld      d, 0
+        ; curve adjust (OFerrari::set_curve_adjust): the road's bend pulls the car
+        ld      hl, (ROAD_X+2*170)
+        ld      de, (ROAD_X+2*511)
+        or      a
+        sbc     hl, de
+        ld      a, (split_state)        ; taking the left road of a split: the other way
+        or      a
+        jr      z, ph_c1
+        ld      a, (car_x+1)
         bit     7, a
-        jr      z, ph_cp
-        dec     d
-ph_cp:
-        ld      bc, (speed)
-        call    smul16
-        ld      l, h
-        ld      h, e                    ; >> 8
+        call    nz, neg_hl
+ph_c1:
+        ld      b, 6
+        ld      a, (split_state)        ; split: half the pull (easier to stay on your road)
+        or      a
+        jr      z, ph_c2
+        inc     b
+ph_c2:
         sra     h
         rr      l
-        sra     h
-        rr      l                       ; >> 10
+        djnz    ph_c2
+        ld      a, h
+        or      l
+        jr      z, ph_bnd
         ex      de, hl
-        ld      hl, (car_x)
+        ld      bc, (speed)
+        call    smul16                  ; DE:HL = x_diff * speed
+        ld      bc, 0DCh
+        call    sdiv32_16
+        add     hl, hl
+        ld      de, (car_x)
         add     hl, de
         ld      (car_x), hl
+ph_bnd:
+        ; keep the car near its road (OFerrari::set_ferrari_bounds)
+        ld      hl, (road_width+2)
+        ld      bc, 1F4h                ; off-road allowance
+        ld      a, (split_state)
+        cp      4
+        jr      nz, ph_b1
+        ld      bc, 140h                ; split: both roads shown
+        jr      ph_b2
+ph_b1:
+        ld      a, h
+        or      a
+        jr      nz, ph_b2               ; two lanes (width > FFh)
+        add     hl, bc                  ; one road: -(w + 1F4h) .. w + 1F4h
+        ex      de, hl                  ; DE = high
+        ld      h, d
+        ld      l, e
+        call    neg_hl                  ; HL = low
+        jr      ph_b3
+ph_b2:
+        ld      a, (car_x+1)            ; on the car's side: w - c .. w + c
+        bit     7, a
+        call    nz, neg_hl
+        push    hl
+        add     hl, bc
+        ex      de, hl                  ; DE = high
+        pop     hl
+        or      a
+        sbc     hl, bc                  ; HL = low
+ph_b3:
+        ld      (pb_lo), hl
+        ld      (pb_hi), de
+        ld      hl, (car_x)
+        ld      de, (pb_lo)
+        call    cmps                    ; x < low ?
+        jr      nc, ph_b4
+        ld      hl, (pb_lo)
+        jr      ph_b6
+ph_b4:
+        ld      de, (pb_hi)
+        ex      de, hl                  ; HL = high, DE = x
+        call    cmps                    ; high < x ?
+        ex      de, hl
+        jr      nc, ph_b6
+        ld      hl, (pb_hi)
+ph_b6:
+        ld      (car_x), hl
         ret
+pb_lo   DW      0
+pb_hi   DW      0
 
 ; car_anim: steering ramp for the car frame, wheel palette and hair timing (per tick)
 car_anim:
@@ -1824,6 +1867,7 @@ game_hi:
         INCLUDE "font.inc"
         INCLUDE "update.asm"
         INCLUDE "menu.asm"
+        INCLUDE "trans.asm"
 data_end:
         IF      data_end > 0D000h
         .ERROR  bank 0 code and data run into the road code store

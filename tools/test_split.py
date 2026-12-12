@@ -24,14 +24,21 @@ while ticks < 2500:
         wd = s16(w("road_width") >> 0 if False else (m.rd(syms["road_width"] + 2) | m.rd(syms["road_width"] + 3) << 8))
         # hold the car on the wanted road: road 0 is at car_x = +width, road 1 at -width
         rc = m.rd(syms["road_ctrl"])
-        if rc in (0, 1):
+        if rc in (0, 1) and not (__import__("os").environ.get("NOFORCE") and m.rd(syms["split_state"]) >= 2):
             wr16("car_x", wd if SIDE == "right" else -wd)
         st = (m.rd(syms["split_state"]), rc, m.rd(syms["stage"]), m.rd(syms["stage_off"]))
         if st != last:
             pos = m.rd(syms["road_pos"] + 2) | m.rd(syms["road_pos"] + 3) << 8
             log.append(f"tick {ticks}: split state {st[0]}, road mode {st[1]}, stage {st[2] + 1} (offset {st[3]:02X}), pos {pos:X}, width {wd:X}, car_x {s16(w('car_x'))}")
             last = st
+        tr = (m.rd(syms["tr_t"]), m.rd(syms["hz_voff"])) if "tr_t" in syms else (0, 0)
+        if tr[0] in (1, 32, 33, 64) and tr != getattr(sys, "_tr", None):
+            log.append(f"tick {ticks}: change tick {tr[0]}, horizon down {tr[1]}, horizon on {m.rd(syms['hz_on'])}")
+            sys._tr = tr
         if st[0] == 0 and st[2] != 0:
-            break
+            if "tr_t" not in syms or (m.rd(syms["tr_t"]) == 0 and getattr(sys, "_tr", (0,))[0] != 0):
+                break
     run(1)
 print("\n".join(log))
+if "tr_t" in syms:
+    print("end: change tick", m.rd(syms["tr_t"]), "horizon down", m.rd(syms["hz_voff"]), "horizon on", m.rd(syms["hz_on"]))
