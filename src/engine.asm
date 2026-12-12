@@ -127,6 +127,10 @@ game_on         DB 0
 lock_n          DB 0                    ; frame-rate lock: 0 off, 2 or 3 refreshes per frame (key L)
 lock_old        DB 0
 mark_old        DB 0
+fps_on          DB 1                    ; menu settings (NEXTRUN.CFG)
+hz_user         DB 1
+brk_now         DB 0
+brk_old         DB 0
 lock_mark       DB 0
 hud_sig_a       DS 5                    ; HUD last drawn in each buffer: speed, gear, fps, lock
 hud_sig_b       DS 5                    ; 1 once IM2 is set up and interrupts are on
@@ -234,12 +238,17 @@ no_dma:
         ld      (lock_old), a
         call    hud_reset
         call    hz_probe                ; horizon: 2MB and the blitter
+        ld      a, 1                    ; menu defaults (NEXTRUN.CFG may change them)
+        ld      (fps_on), a
+        ld      (hz_user), a
         call    clear_layer2
         call    draw_build
         call    check_update            ; online: offer a newer engine build
         call    copy_game               ; in-game road code into bank 5 (after the OS's messages)
         call    load_data               ; NEXTRUN.DAT (made from the user's ROMs) into pages 40+
         call    load_car                ; car and passenger sprites from NEXTRUN.DAT
+        ld      hl, cfg_load            ; settings from NEXTRUN.CFG
+        call    b0_call
         call    build_images            ; road line images for the blitter
         call    build_masks             ; and which runs the overlap layers fill
         ; game stack and IM2 table in bank 5 (always mapped while playing), clear of the
@@ -1123,6 +1132,18 @@ dh_g:
         ld      a, 'L'
         ld      (hud_buf+7), a
 dh_nl:
+        ld      a, (fps_on)             ; counter off in the menu: blanks
+        or      a
+        jr      nz, dh_fo
+        ld      hl, hud_buf
+dh_bl:
+        ld      a, (hl)
+        or      a
+        jr      z, dh_fo
+        ld      (hl), ' '
+        inc     hl
+        jr      dh_bl
+dh_fo:
         ld      hl, hud_buf
         ld      de, 72
         call    draw_text
@@ -1159,6 +1180,24 @@ hud_kmh  DB      " KM/H", 0
 hud_fps  DB      " FPS   ", 0
 hud_low  DB      "GEAR LOW ", 0
 hud_high DB      "GEAR HIGH", 0
+
+; b0_call: call routine HL in bank 0 (page 0 in slot 6 meanwhile)
+b0_call:
+        push    hl
+        ld      bc, 243Bh
+        ld      a, 56h
+        out     (c), a
+        inc     b
+        in      a, (c)
+        pop     hl
+        push    af
+        NREG    56h, 0
+        call    b0_jp
+        pop     af
+        NREGA   56h
+        ret
+b0_jp:
+        jp      (hl)
 
 ; draw_text: HL = string (0-terminated, ASCII 32..95), DE = x, rows 4..10 of the back screen
 draw_text:
@@ -1253,6 +1292,31 @@ pal_out:
 ; update: controls and arcade ticks (30 per second: 3 ticks per 5 vblanks)
 update:
         call    read_controls
+        ld      a, (brk_now)            ; BREAK: the menu
+        ld      hl, brk_old
+        ld      b, (hl)
+        ld      (hl), a
+        or      a
+        jr      z, up_nb
+        ld      a, b
+        or      a
+        jr      nz, up_nb
+        ld      hl, menu_main
+        call    b0_call
+        xor     a
+        ld      (brk_old), a
+        ld      a, (frames)             ; no catching up for the time in the menu
+        ld      (last_frames), a
+        call    hud_reset
+        ld      hl, LSTATE_A            ; every sky line drawn again
+        ld      de, LSTATE_A+1
+        ld      bc, 511
+        ld      (hl), 0
+        ldir
+        ld      a, (mn_next)
+        or      a
+        jp      nz, next_stage
+up_nb:
         ; gear change on a new press of SPACE / fire
         ld      a, (controls)
         and     10h
@@ -1410,11 +1474,24 @@ read_controls:
         bit     0, a
         jr      nz, $+4
         set     3, c
+        ld      a, 0FEh                 ; CAPS SHIFT: with SPACE it is BREAK (menu)
+        in      a, (0FEh)
+        cpl
+        and     1
+        ld      b, a
+        xor     a
+        ld      (brk_now), a
         ld      a, 7Fh                  ; SPACE (gear), N (next stage)
         in      a, (0FEh)
         bit     0, a
-        jr      nz, $+4
+        jr      nz, rc_nsp
+        dec     b
+        jr      nz, rc_gear
+        ld      (brk_now), a            ; any non-zero
+        jr      rc_nsp
+rc_gear:
         set     4, c
+rc_nsp:
         bit     3, a
         jr      nz, $+4
         set     5, c
@@ -1740,4 +1817,8 @@ game_hi:
         ORG     0C000h                  ; bank 0, page 0: read with slot 6 mapped to page 0
         INCLUDE "font.inc"
         INCLUDE "update.asm"
+        INCLUDE "menu.asm"
 data_end:
+        IF      data_end > 0D000h
+        .ERROR  bank 0 code and data run into the road code store
+        ENDIF

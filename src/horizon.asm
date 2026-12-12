@@ -301,6 +301,9 @@ hz_draw:
         ld      a, (hz_on)
         or      a
         ret     z
+        ld      a, (hz_user)            ; switched off in the menu
+        or      a
+        ret     z
         ; first road line
         ld      hl, LINE_SEL
         ld      b, 0
