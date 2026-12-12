@@ -500,8 +500,19 @@ class Z80:
                 self.f = (self.f & 0xC4) | 1
             elif y == 7:
                 self.f = (self.f & 0xC4) | (0 if self.f & 1 else 1)
+            elif y == 4:                   # DAA
+                a, f = self.a, self.f
+                n, c, h = f & 0x02, f & 0x01, f & 0x10
+                corr, nc = 0, 0
+                if h or (a & 0x0F) > 9: corr |= 0x06
+                if c or a > 0x99: corr |= 0x60; nc = 1
+                r = (a - corr) & 0xFF if n else (a + corr) & 0xFF
+                nh = ((a & 0x0F) < 6 if h else 0) if n else ((a & 0x0F) > 9)
+                f = (0x80 if r & 0x80 else 0) | (0x40 if r == 0 else 0) | (0x10 if nh else 0) | n | nc
+                if bin(r).count("1") % 2 == 0: f |= 0x04
+                self.a, self.f = r, f
             else:
-                raise NotImplementedError("DAA")
+                raise NotImplementedError(f"op 00 {y} 7")
             return
         # x == 3
         if z == 0:
@@ -666,6 +677,13 @@ class Z80:
                 return
             if z == 7:
                 if y == 0: self.i = self.a
+                if y in (2, 3):            # LD A,I / LD A,R: P/V = IFF2
+                    self.a = getattr(self, "i", 0) & 0xFF if y == 2 else (self.count & 0x7F)
+                    f = self.f & 0x01
+                    if self.a & 0x80: f |= 0x80
+                    if self.a == 0: f |= 0x40
+                    if self.iff: f |= 0x04
+                    self.f = f
                 return
         if op == 0xB0:            # LDIR
             while True:

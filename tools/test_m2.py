@@ -162,6 +162,7 @@ while frames_checked < FRAMES and budget < 400_000_000:
             m.wr(syms["speed"], 0 if IL else 250)
             m.wr(syms["speed"] + 1, 0)
         m.wr(syms["x_first"], 1)       # the engine works the curve out every 2nd frame:
+        m.wr(syms["fps_on"], 0)        # (frame rate text in the sky: off for the comparison)
         rd = snapshot_to_py()          # compare its drawing with a fresh curve each time
         rd.pipeline()
         if jumped:

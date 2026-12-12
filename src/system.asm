@@ -204,12 +204,6 @@ ld_fp:
         inc     hl
         NREGA   44h
         djnz    ld_fp
-        NREG    40h, 23                 ; the glyphs' black outline (colour 7): a dark
-        NREG    44h, 1                  ; blue (0, 0, 3), so it stands out from the black
-        NREG    44h, 1
-        NREG    40h, 30
-        NREG    44h, 1
-        NREG    44h, 1
         ld      a, 1
         ld      (font_ok), a
         ld      a, (fh)

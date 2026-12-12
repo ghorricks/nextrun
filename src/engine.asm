@@ -50,6 +50,9 @@ COLTAB      EQU 7B00h          ; colour tables col0 / col1 (one page, for fast l
 col0        EQU COLTAB
 col1        EQU COLTAB+8
 CARINFO     EQU 7500h          ; car / passenger sprite info from NEXTRUN.DAT (512 bytes)
+BAND        EQU 31             ; palette entry of the border bands (dark blue)
+PG_AY       EQU 75             ; the 128's music player and tunes (C000h-DFFFh)
+PG_AYF      EQU 76             ; NEXTRUN.AY as read
 PG_FONT     EQU 74             ; the arcade's glyph pixels (4K)
 HZ_DIR_PAGE EQU 98             ; horizon directory in NEXTRUN.DAT
 CAR_PAGE0   EQU 91             ; sprite patterns (2 pages)
@@ -132,9 +135,26 @@ fps_on          DB 1                    ; menu settings (NEXTRUN.CFG)
 hz_user         DB 1
 brk_now         DB 0
 brk_old         DB 0
+f_now           DB 0
+f_old           DB 0
 mn_next         DB 0
 tr_t            DB 0                    ; stage change tick (0 = none)
-route_hist      DS 5                    ; column taken in each pyramid row (FFh = not yet)
+route_hist      DS 5
+st_score        DS 4                    ; BCD, low byte first
+st_time         DB 0
+st_tsub         DB 0
+st_lm           DB 0                    ; lap: minutes, seconds, hundredths, thirds
+st_ls           DB 0
+st_lc           DB 0
+st_lf           DB 0
+ay_ok           DB 0                    ; NEXTRUN.AY loaded
+ay_n            DB 0                    ; its tunes (up to 2)
+ay_on           DB 0                    ; a tune is playing
+ay_req          DB 0                    ; tune to start (1..), FFh: stop
+ay_sel          DB 0                    ; menu: 0 off, 1.. tune (NEXTRUN.CFG)
+ay_init         DW 0
+ay_int          DW 0
+ay_regs         DS 2                    ; each tune's register value (its number)                    ; column taken in each pyramid row (FFh = not yet)
 hz_voff         DB 0                    ; horizon pushed down (unused now)
 lock_mark       DB 0
 hud_sig_a       DS 5                    ; HUD last drawn in each buffer: speed, gear, fps, lock
@@ -257,6 +277,10 @@ no_dma:
         call    load_car                ; car and passenger sprites from NEXTRUN.DAT
         ld      hl, cfg_load            ; settings from NEXTRUN.CFG
         call    b0_call
+        ld      hl, ay_load             ; the 128's music, if NEXTRUN.AY is there
+        call    b0_call
+        ld      hl, stats_new           ; score 0, time 75
+        call    b0_call
         call    build_images            ; road line images for the blitter
         call    build_masks             ; and which runs the overlap layers fill
         ; game stack and IM2 table in bank 5 (always mapped while playing), clear of the
@@ -284,8 +308,6 @@ no_dma:
         ldir
         ld      hl, s_blank             ; clear the loading messages
         call    message
-        ld      hl, build_top           ; build number: top right
-        call    b0_call
         ld      hl, stage_hud
         call    b0_call
         ld      a, 1
@@ -297,6 +319,7 @@ main_loop:
         call    pipeline
         call    render
         call    hz_draw                 ; horizon over the sky
+        call    fps_draw                ; frame rate, top middle (F)
         call    draw_hud
         call    request_flip
         jr      main_loop
@@ -318,6 +341,7 @@ isr:
 isr_nf:
         push    ix
         call    put_sprites
+        call    ay_isr                  ; the 128's music (NEXTRUN.AY), 50 times a second
         pop     ix
         pop     hl
         pop     de
@@ -372,11 +396,33 @@ cl_page:
         ld      bc, 1FFFh
         ld      (hl), 0
         ldir
+        ld      h, 0                    ; each of its 32 columns: rows 0-15, 240-255
+cl_col:
+        ld      l, 0
+        ld      b, 16
+cl_t:
+        ld      (hl), BAND
+        inc     l
+        djnz    cl_t
+        ld      l, 240
+        ld      b, 16
+cl_b:
+        ld      (hl), BAND
+        inc     l
+        djnz    cl_b
+        inc     h
+        ld      a, h
+        cp      20h
+        jr      nz, cl_col
         pop     af
         inc     a
         pop     bc
         djnz    cl_page
         NREG    50h, 0FFh
+        NREG    43h, 10h                ; the bands' dark blue
+        NREG    40h, BAND
+        NREG    44h, 1
+        NREG    44h, 1
         ret
 
 ; load_car: sprite palettes 0-5 and patterns from NEXTRUN.DAT pages, info to CARINFO
@@ -947,6 +993,8 @@ start_stage:
         call    hz_target               ; horizon scroll target for the start
         ld      hl, route_set           ; stage number and route map (bottom left)
         call    b0_call
+        ld      hl, stats_stage         ; this stage's lap time from zero
+        call    b0_call
         ld      hl, stage_hud
         jp      b0_call
 
@@ -958,8 +1006,113 @@ stage_pal:
 
 
 ; ---------------------------------------------------------------------------
+; ay_isr: the music from NEXTRUN.AY: its player (page PG_AY at C000h) once per 50Hz
+; frame (every 6th 60Hz frame skipped); ay_req starts tune n (1..) or stops it (FFh)
+ay_isr:
+        ld      a, (ay_ok)
+        or      a
+        ret     z
+        ld      a, (ay_req)
+        or      a
+        jr      z, ai_run
+        ld      b, a
+        xor     a
+        ld      (ay_req), a
+        push    bc
+        call    ay_quiet
+        pop     bc
+        ld      a, b
+        inc     a
+        jr      z, ai_off               ; FFh: stop
+        ld      e, b                    ; tune b: its registers' value, then its init
+        ld      d, 0
+        ld      hl, ay_regs-1
+        add     hl, de
+        ld      a, (hl)
+        ld      hl, (ay_init)
+        call    ai_call
+        ld      a, 1
+        ld      (ay_on), a
+        ret
+ai_off:
+        ld      (ay_on), a
+        ret
+ai_run:
+        ld      a, (ay_on)
+        or      a
+        ret     z
+        ld      a, (vb_rate)
+        cp      60
+        jr      nz, ai_go
+        ld      hl, ay_div
+        inc     (hl)
+        ld      a, (hl)
+        cp      6
+        jr      c, ai_go
+        ld      (hl), 0
+        ret
+ai_go:
+        ld      hl, (ay_int)
+        xor     a
+; ai_call: the player's routine HL with A set, its page in slot 6, every register kept
+ai_call:
+        push    iy
+        ex      af, af'
+        push    af
+        ex      af, af'
+        exx
+        push    bc
+        push    de
+        push    hl
+        exx
+        push    af
+        ld      a, 56h
+        call    nr_rd
+        ld      (ai_s6), a
+        NREG    56h, PG_AY
+        pop     af
+        ld      b, a
+        ld      c, a
+        ld      d, a
+        ld      e, a
+        call    ai_jp
+        ld      a, (ai_s6)
+        NREGA   56h
+        exx
+        pop     hl
+        pop     de
+        pop     bc
+        exx
+        ex      af, af'
+        pop     af
+        ex      af, af'
+        pop     iy
+        ret
+ai_jp:
+        jp      (hl)
+; ay_quiet: all three channels silent
+ay_quiet:
+        ld      a, 8
+aq_l:
+        ld      bc, 0FFFDh
+        out     (c), a
+        ld      b, 0BFh
+        ld      e, a
+        xor     a
+        out     (c), a
+        ld      a, e
+        inc     a
+        cp      11
+        jr      nz, aq_l
+        ret
+ai_s6   DB      0
+ay_div  DB      0
+
+; ---------------------------------------------------------------------------
 ; draw_hud: speed (top left) and gear (top right) in the top letterbox of the back screen
 draw_hud:
+        ld      hl, hud_top             ; time, score, lap (top band)
+        call    b0_call
         ; frames per second, measured over each second of vblanks
         ld      a, (fps_mark)
         ld      b, a
@@ -1053,7 +1206,7 @@ dh_sb:
 dh_lz:
         ld      hl, hud_kmh
         ld      de, hud_buf+3
-        ld      bc, 6
+        ld      bc, 5
         ldir
         ld      a, 244                  ; speed: bottom left
         ld      (dt_row), a
@@ -1074,46 +1227,54 @@ dh_g:
         call    draw_text
         ld      a, 4
         ld      (dt_row), a
+        NREG    50h, 0FFh
+        ld      a, 0FFh
+        ld      (win_cur), a
+        ret
+
+; fps_draw: "nn FPS" at the top middle of the picture (in the sky), every frame when
+; it is on (F or the menu); those sky lines are drawn again next time
+fps_draw:
+        ld      a, (fps_on)
+        or      a
+        ret     z
         ld      a, (fps_disp)
         ld      l, a
         ld      h, 0
-        ld      ix, hud_buf
+        ld      ix, fps_txt
         ld      bc, 10
         call    hud_digit
         ld      a, l
         add     a, '0'
         ld      (ix+0), a
-        ld      hl, hud_fps
-        ld      de, hud_buf+2
-        ld      bc, 8
-        ldir
-        ld      a, (lock_n)             ; "nn FPS L2" when locked
-        or      a
-        jr      z, dh_nl
-        add     a, '0'
-        ld      (hud_buf+8), a
-        ld      a, 'L'
-        ld      (hud_buf+7), a
-dh_nl:
-        ld      a, (fps_on)             ; counter off in the menu: blanks
-        or      a
-        jr      nz, dh_fo
-        ld      hl, hud_buf
-dh_bl:
-        ld      a, (hl)
-        or      a
-        jr      z, dh_fo
-        ld      (hl), ' '
-        inc     hl
-        jr      dh_bl
-dh_fo:
-        ld      hl, hud_buf
-        ld      de, 8                   ; FPS: top left
+        ld      a, (fps_txt)
+        cp      '0'
+        jr      nz, fd_1
+        ld      a, ' '
+        ld      (fps_txt), a
+fd_1:
+        ld      a, 1
+        ld      (dt_trans), a
+        ld      a, 16+4
+        ld      (dt_row), a
+        ld      hl, fps_txt
+        ld      de, 160-6*4
         call    draw_text
+        xor     a
+        ld      (dt_trans), a
+        ld      a, 4
+        ld      (dt_row), a
         NREG    50h, 0FFh
-        ld      a, 0FFh
-        ld      (win_cur), a
+        ld      hl, (lstate)            ; arcade lines 4-11: sky again next time
+        ld      de, 4
+        add     hl, de
+        ld      b, 8
+fd_l:
+        ld      (hl), 0
+        inc     hl
+        djnz    fd_l
         ret
+fps_txt DB      "00 FPS", 0
 
 ; hud_reset: both buffers' HUD must be redrawn
 hud_reset:
@@ -1139,21 +1300,41 @@ hd_l:
         inc     ix
         ret
 
-hud_kmh  DB      " KM/H", 0
+hud_kmh  DB      " KMH", 0
 s_bldp   DB      "BUILD "
 hud_fps  DB      " FPS   ", 0
 hud_low  DB      "GEAR LOW ", 0
 hud_high DB      "GEAR HIGH", 0
 
-; b0_call: call routine HL in bank 0 (page 0 in slot 6 meanwhile)
-b0_call:
-        push    hl
+; nr_rd: A = the value of NextReg A, with interrupts held off between selecting it
+; and reading it (the music, played from the interrupt, selects registers too)
+nr_rd:
+        push    bc
+        ld      c, a
+        ld      a, i                    ; P/V = interrupts on
+        push    af
+        ld      a, c
         ld      bc, 243Bh
-        ld      a, 56h
+        di
         out     (c), a
         inc     b
         in      a, (c)
-        pop     hl
+        ld      c, a
+        pop     af
+        jp      po, nr_d
+        ld      a, (game_on)            ; interrupts back only in the game (IM2): at
+        or      a                       ; start-up an IM1 one would land in a mapped page
+        jr      z, nr_d
+        ei
+nr_d:
+        ld      a, c
+        pop     bc
+        ret
+
+; b0_call: call routine HL in bank 0 (page 0 in slot 6 meanwhile)
+b0_call:
+        ld      a, 56h
+        call    nr_rd
         push    af
         NREG    56h, 0
         call    b0_jp
@@ -1165,17 +1346,11 @@ b0_jp:
 
 ; draw_text: HL = string (0-terminated, ASCII 32..95), DE = x, rows 4..10 of the back screen
 draw_text:
-        ld      bc, 243Bh               ; font lives in page 0: map it into slot 6
-        ld      a, 56h
-        out     (c), a
-        inc     b
-        in      a, (c)
+        ld      a, 56h                  ; font lives in page 0: map it into slot 6
+        call    nr_rd
         push    af
-        dec     b
         ld      a, 57h                  ; slot 7 holds the arcade glyphs meanwhile
-        out     (c), a
-        inc     b
-        in      a, (c)
+        call    nr_rd
         push    af
         NREG    56h, 0
         call    dt_text
@@ -1188,6 +1363,17 @@ dt_text:
         ld      a, (back_bank)
         add     a, a
         ld      (dt_base), a
+        ld      a, (dt_row)             ; background: the border's blue in the bands
+        cp      16
+        jr      c, dtt_b
+        cp      240
+        jr      nc, dtt_b
+        xor     a
+        jr      dtt_s
+dtt_b:
+        ld      a, BAND
+dtt_s:
+        ld      (dt_bg), a
 dt_char:
         ld      a, (hl)
         or      a
@@ -1273,12 +1459,19 @@ dp_r:
         ld      a, (hl)
         inc     hl
         or      a
-        jr      z, dp_w
+        jr      nz, dp_c
+        ld      a, (dt_trans)
+        or      a
+        jr      nz, dp_s
+        ld      a, (dt_bg)
+        jr      dp_w
+dp_c:
         ld      c, a
         ld      a, (dt_cbase)
         add     a, c
 dp_w:
         ld      (de), a
+dp_s:
         inc     e
         djnz    dp_r
         pop     de
@@ -1309,10 +1502,18 @@ dt_column:
         ld      b, 8
 dc_row:
         rrc     c
-        sbc     a, a                    ; FFh if the bit was set, else 0
+        jr      c, dc_on
+        ld      a, (dt_trans)           ; off: the background, or left alone
+        or      a
+        jr      nz, dc_s
+        ld      a, (dt_bg)
+        jr      dc_w
+dc_on:
 dt_ink:
-        and     0FFh                    ; ink colour (the menu's highlight changes it)
+        ld      a, 0FFh                 ; ink colour (set per glyph)
+dc_w:
         ld      (hl), a
+dc_s:
         inc     l
         djnz    dc_row
         inc     de
@@ -1321,6 +1522,8 @@ dt_ink:
         ret
 dt_base DB      0
 dt_row  DB      4
+dt_bg   DB      0
+dt_trans DB     0
 dt_cbase DB     16                      ; text colours: 17-23 normal, 24-30 highlight
 font_ok DB      0                       ; the arcade's font is in
 font_flags DS   64                      ; which characters it has
@@ -1410,6 +1613,19 @@ up_nl:
         xor     1
         ld      (mark_off), a
 up_nm:
+        ld      a, (f_now)              ; F toggles the frame rate
+        ld      hl, f_old
+        ld      b, (hl)
+        ld      (hl), a
+        or      a
+        jr      z, up_nf
+        ld      a, b
+        or      a
+        jr      nz, up_nf
+        ld      a, (fps_on)
+        xor     1
+        ld      (fps_on), a
+up_nf:
         ; next stage on a new press of N
         ld      a, (controls)
         and     20h
@@ -1480,6 +1696,8 @@ up_rw:
         call    move
         call    road_tick               ; hills: stepped every tick, like the arcade
         call    hz_tick                 ; horizon scroll
+        ld      hl, stats_tick          ; time, score, lap
+        call    b0_call
         ld      a, (tr_t)               ; stage change: colours and horizon
         or      a
         jr      z, $+8
@@ -1566,6 +1784,11 @@ rc_nsp:
         jr      z, rc_done
         ld      (brk_now), a
 rc_done:
+        ld      a, 0FDh                 ; F: frame rate on / off
+        in      a, (0FEh)
+        cpl
+        and     08h
+        ld      (f_now), a
         ld      a, 7Fh                  ; M: markings where both roads show
         in      a, (0FEh)
         bit     2, a
@@ -1897,7 +2120,7 @@ copy_game:
 ; ---------------------------------------------------------------------------
 ; Horizon block builder (run once by the converter): assembled for 6000h, carried in
 ; bank 0 at HZCV_STORE, copied in by hz_pass
-HZCV_STORE  EQU 0E400h
+HZCV_STORE  EQU 0F400h
         ORG     6000h
 hzcv_lo:
         INCLUDE "horizon_cv.asm"
@@ -1912,7 +2135,7 @@ hzcv_hi:
 ; Bank 5 stays mapped in slots 2-3 for the whole game. Not usable before copy_game,
 ; nor while the converter's inflate maps slots 0-3.
 GAME_ORG    EQU 4600h
-GAME_STORE  EQU 0D000h
+GAME_STORE  EQU 0E000h
         ORG     GAME_ORG
 game_lo:
         INCLUDE "road.asm"
@@ -1930,7 +2153,9 @@ game_hi:
         INCLUDE "trans.asm"
         INCLUDE "hzload.asm"
         INCLUDE "stghud.asm"
+        INCLUDE "ayload.asm"
+        INCLUDE "stats.asm"
 data_end:
-        IF      data_end > 0D000h
+        IF      data_end > 0E000h
         .ERROR  bank 0 code and data run into the road code store
         ENDIF

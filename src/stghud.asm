@@ -92,7 +92,7 @@ sh_w:
         ld      b, 16
         ld      l, 240
 sh_wr:
-        ld      (hl), 0
+        ld      (hl), BAND
         inc     l
         djnz    sh_wr
         inc     de

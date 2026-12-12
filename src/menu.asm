@@ -8,9 +8,9 @@
 
 MN_X        EQU 56                      ; labels
 MN_VX       EQU 232                     ; values
-MN_Y0       EQU 92                      ; first item row (Layer 2 rows)
-MN_DY       EQU 12
-MN_ITEMS    EQU 6
+MN_Y0       EQU 84                      ; first item row (Layer 2 rows)
+MN_DY       EQU 11
+MN_ITEMS    EQU 7
 MN_YELLOW   EQU 17
 
 ; menu_main: draw over the shown screen, run until RESUME / BREAK, save if changed
@@ -25,23 +25,27 @@ mm_f:
         ld      (dt_base), a
         call    mn_snap                 ; settings before, to see what changed
         ld      de, mn_old
-        ld      bc, 4
+        ld      bc, 5
         ldir
         xor     a
         ld      (mn_cur), a
         ld      (mn_next), a
         call    mn_box
-        ld      hl, s_mtitle
-        ld      de, 104
-        ld      a, 70
+        ld      hl, s_mtitle            ; title, and the build at the right
+        ld      de, 56
+        ld      a, 68
+        call    mn_text
+        ld      hl, bld_txt+6
+        ld      de, 279-8-9*8
+        ld      a, 68
         call    mn_text
         ld      hl, s_mhint1
         ld      de, 68
-        ld      a, 170
+        ld      a, 176
         call    mn_text
         ld      hl, s_mhint2
         ld      de, 68
-        ld      a, 180
+        ld      a, 186
         call    mn_text
 mm_loop:
         call    mn_draw
@@ -76,7 +80,7 @@ mm_3:
         jr      nz, mm_loop
         jr      mm_exit
 mm_4:
-        cp      5                       ; NEXT STAGE
+        cp      6                       ; NEXT STAGE
         jr      nz, mm_set
         ld      a, b
         cp      5
@@ -94,7 +98,7 @@ mm_exit:
         ld      (dt_row), a
         call    mn_snap                 ; save if anything changed
         ld      de, mn_old
-        ld      b, 4
+        ld      b, 5
 mx_cmp:
         ld      a, (de)
         cp      (hl)
@@ -106,7 +110,7 @@ mx_cmp:
 mx_save:
         jp      cfg_save
 
-; mn_snap: HL = the 4 settings bytes, copied into mn_now
+; mn_snap: HL = the 5 settings bytes, copied into mn_now
 mn_snap:
         ld      a, (fps_on)
         ld      (mn_now), a
@@ -116,6 +120,8 @@ mn_snap:
         ld      (mn_now+2), a
         ld      a, (hz_user)
         ld      (mn_now+3), a
+        ld      a, (ay_sel)
+        ld      (mn_now+4), a
         ld      hl, mn_now
         ret
 
@@ -162,10 +168,42 @@ mc_3:
         ld      hl, mark_off            ; double road markings
         jr      mc_flip
 mc_4:
+        cp      4
+        jr      nz, mc_5
         ld      a, (hz_ok)              ; horizon (only where the machine can)
         or      a
         ret     z
         ld      hl, hz_user
+        jr      mc_flip
+mc_5:
+        ld      a, (ay_ok)              ; music: off, tune 1, tune 2 (NEXTRUN.AY)
+        or      a
+        ret     z
+        ld      a, (ay_sel)
+        ld      c, a
+        ld      a, b
+        cp      3
+        ld      a, c
+        jr      z, mu_b
+        inc     a
+        ld      hl, ay_n
+        cp      (hl)
+        jr      c, mu_s
+        jr      z, mu_s
+        xor     a
+        jr      mu_s
+mu_b:
+        dec     a
+        jp      p, mu_s
+        ld      a, (ay_n)
+mu_s:
+        ld      (ay_sel), a
+        or      a
+        jr      nz, mu_r
+        dec     a                       ; FFh: stop
+mu_r:
+        ld      (ay_req), a
+        ret
 mc_flip:
         ld      a, (hl)
         xor     1
@@ -221,7 +259,25 @@ md_c:
         jr      nz, md_i
         ld      a, 16
         ld      (dt_cbase), a
-        ret
+        ; the chosen tune's name under the items
+        ld      hl, s_blank20
+        ld      de, MN_X
+        ld      a, MN_Y0+MN_ITEMS*MN_DY+2
+        call    mn_text
+        ld      a, (ay_ok)
+        or      a
+        ret     z
+        ld      a, (ay_sel)
+        or      a
+        ret     z
+        ld      hl, ay_names
+        dec     a
+        jr      z, mn_tn
+        ld      hl, ay_names+21
+mn_tn:
+        ld      de, MN_X
+        ld      a, MN_Y0+MN_ITEMS*MN_DY+2
+        jp      mn_text
 
 mn_value:
         ld      hl, s_blank3
@@ -248,6 +304,22 @@ mv_3:
         xor     1
         jr      mv_onoff
 mv_4:
+        cp      5
+        jr      nz, mv_4h
+        ld      hl, s_na                ; music
+        ld      a, (ay_ok)
+        or      a
+        ret     z
+        ld      a, (ay_sel)
+        ld      hl, s_off
+        or      a
+        ret     z
+        ld      hl, s_t1
+        dec     a
+        ret     z
+        ld      hl, s_t2
+        ret
+mv_4h:
         cp      4
         ret     nz
         ld      hl, s_na
@@ -285,7 +357,7 @@ mb_col:
         and     1Fh
         ld      h, a
         ld      l, 62
-        ld      b, 129
+        ld      b, 136
 mb_row:
         ld      (hl), 0
         inc     l
@@ -427,6 +499,10 @@ cl_l2:
         ld      a, (hl)
         and     1
         ld      (hz_user), a
+        inc     hl
+        ld      a, (hl)
+        and     3
+        ld      (ay_sel), a
         ld      hl, NETBUF+64           ; keep the rest (high scores later)
         ld      de, cf_keep
         ld      bc, 448
@@ -451,11 +527,14 @@ cfg_save:
         ld      a, (hz_user)
         ld      (de), a
         inc     de
+        ld      a, (ay_sel)
+        ld      (de), a
+        inc     de
         ld      h, d
         ld      l, e
         inc     de
         ld      (hl), 0
-        ld      bc, 64-10
+        ld      bc, 64-11
         ldir
         ld      hl, cf_keep
         ld      de, NETBUF+64
@@ -478,7 +557,7 @@ cfg_save:
 
 fn_cfg      DB  "NEXTRUN.CFG", 0
 s_cfmagic   DB  "NRCF", 1
-s_mtitle    DB  "NEXT-RUN  MENU", 0
+s_mtitle    DB  "NEXT-RUN", 0
 s_mhint1    DB  "UP/DOWN Q/A  CHANGE O/P", 0
 s_mhint2    DB  "FIRE/ENTER  START/BREAK", 0
 s_cur       DB  ">", 0
@@ -489,16 +568,20 @@ s_l2        DB  "2  ", 0
 s_l3        DB  "3  ", 0
 s_na        DB  "N/A", 0
 s_blank3    DB  "   ", 0
-mn_labels   DW  s_m0, s_m1, s_m2, s_m3, s_m4, s_m5
+mn_labels   DW  s_m0, s_m1, s_m2, s_m3, s_m4, s_m5, s_m6
 s_m0        DB  "RESUME", 0
-s_m1        DB  "FPS COUNTER", 0
+s_m1        DB  "FPS (F)", 0
 s_m2        DB  "FRAME LOCK", 0
 s_m3        DB  "ROAD MARKINGS", 0
 s_m4        DB  "HORIZON", 0
-s_m5        DB  "NEXT STAGE", 0
+s_m5        DB  "MUSIC", 0
+s_m6        DB  "NEXT STAGE", 0
+s_t1        DB  "1  ", 0
+s_t2        DB  "2  ", 0
+s_blank20   DB  "                    ", 0
 mn_cur      DB  0
 mn_row      DB  0
-mn_now      DS  4
-mn_old      DS  4
+mn_now      DS  5
+mn_old      DS  5
 cf_fh       DB  0
 cf_keep     DS  448

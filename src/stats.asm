@@ -1,0 +1,230 @@
+; ---------------------------------------------------------------------------
+; Next-Run: time, score and lap time (bank 0, through b0_call), after CannonBall's
+; OStats: each 30Hz tick on the road adds a speed-based amount to the score; the
+; lap timer counts this stage's time; the time counts down from 75 (no game over yet).
+; Drawn in the top band: time left, score middle, lap right.
+; ---------------------------------------------------------------------------
+
+ST_TIME     EQU 75
+
+; stats_new: a new game
+stats_new:
+        xor     a
+        ld      (st_score), a
+        ld      (st_score+1), a
+        ld      (st_score+2), a
+        ld      (st_score+3), a
+        ld      a, ST_TIME
+        ld      (st_time), a
+        xor     a
+        ld      (st_tsub), a
+        ; fall into stats_stage
+; stats_stage: a stage starts: its lap time from zero
+stats_stage:
+        xor     a
+        ld      (st_lm), a
+        ld      (st_ls), a
+        ld      (st_lc), a
+        ld      (st_lf), a
+        ld      a, 0FFh                 ; both screens: draw it all again
+        ld      (st_sig_a), a
+        ld      (st_sig_b), a
+        ret
+
+; stats_tick: one arcade tick (30 a second)
+stats_tick:
+        ; time: one second every 30 ticks, down to 0
+        ld      hl, st_tsub
+        inc     (hl)
+        ld      a, (hl)
+        cp      30
+        jr      c, sk_lap
+        ld      (hl), 0
+        ld      a, (st_time)
+        or      a
+        jr      z, sk_lap
+        dec     a
+        ld      (st_time), a
+sk_lap:
+        ; lap: 100/30 hundredths a tick (10 thirds)
+        ld      a, (st_lf)
+        add     a, 10
+sk_th:
+        cp      3
+        jr      c, sk_thd
+        sub     3
+        push    af
+        call    lap_cs
+        pop     af
+        jr      sk_th
+sk_thd:
+        ld      (st_lf), a
+        ; score: on the road, CONVERT[speed >> 4] (BCD)
+        call    on_road
+        ret     nz
+        ld      hl, (speed)
+        srl     h
+        rr      l
+        srl     h
+        rr      l
+        srl     h
+        rr      l
+        srl     h
+        rr      l
+        ld      a, l
+        cp      21
+        jr      c, sk_c
+        ld      a, 20
+sk_c:
+        add     a, a
+        ld      e, a
+        ld      d, 0
+        ld      hl, st_conv
+        add     hl, de
+        ld      e, (hl)                 ; BCD word, low byte first
+        inc     hl
+        ld      d, (hl)
+        ld      hl, st_score
+        ld      a, (hl)
+        add     a, e
+        daa
+        ld      (hl), a
+        inc     hl
+        ld      a, (hl)
+        adc     a, d
+        daa
+        ld      (hl), a
+        inc     hl
+        ld      a, (hl)
+        adc     a, 0
+        daa
+        ld      (hl), a
+        inc     hl
+        ld      a, (hl)
+        adc     a, 0
+        daa
+        ld      (hl), a
+        ret
+lap_cs:                                 ; one hundredth more
+        ld      hl, st_lc
+        inc     (hl)
+        ld      a, (hl)
+        cp      100
+        ret     c
+        ld      (hl), 0
+        ld      hl, st_ls
+        inc     (hl)
+        ld      a, (hl)
+        cp      60
+        ret     c
+        ld      (hl), 0
+        ld      hl, st_lm
+        ld      a, (hl)
+        cp      9
+        ret     nc
+        inc     (hl)
+        ret
+
+; hud_top: time (top left), score (top middle), lap (top right) in the back screen;
+; time and score only when they changed for that screen
+hud_top:
+        ld      a, 4
+        ld      (dt_row), a
+        ld      a, (back_bank)
+        cp      L2_BANK_A
+        ld      hl, st_sig_a
+        jr      z, ht_s
+        ld      hl, st_sig_b
+ht_s:
+        ld      a, (st_time)            ; signature: time, score low byte
+        ld      b, a
+        ld      a, (st_score)
+        xor     b
+        ld      b, a
+        ld      a, (st_score+1)
+        xor     b
+        ld      b, a
+        ld      a, (st_score+2)
+        add     a, b
+        cp      (hl)
+        jr      z, ht_lap
+        ld      (hl), a
+        ; TIME nn
+        ld      a, (st_time)
+        call    two_dig
+        ld      (s_time+5), de
+        ld      hl, s_time
+        ld      de, 8
+        call    draw_text
+        ; SCORE: 8 digits, leading zeros as spaces
+        ld      hl, st_score+3
+        ld      de, s_score+6
+        ld      b, 4
+ht_sc:
+        ld      a, (hl)
+        rrca
+        rrca
+        rrca
+        rrca
+        and     0Fh
+        add     a, '0'
+        ld      (de), a
+        inc     de
+        ld      a, (hl)
+        and     0Fh
+        add     a, '0'
+        ld      (de), a
+        inc     de
+        dec     hl
+        djnz    ht_sc
+        ld      hl, s_score+6
+        ld      b, 7
+ht_lz:
+        ld      a, (hl)
+        cp      '0'
+        jr      nz, ht_lzd
+        ld      (hl), ' '
+        inc     hl
+        djnz    ht_lz
+ht_lzd:
+        ld      hl, s_score
+        ld      de, 160-14*4
+        call    draw_text
+ht_lap:
+        ; LAP m'ss"cc
+        ld      a, (st_lm)
+        add     a, '0'
+        ld      (s_lap+4), a
+        ld      a, (st_ls)
+        call    two_dig
+        ld      (s_lap+6), de
+        ld      a, (st_lc)
+        call    two_dig
+        ld      (s_lap+9), de
+        ld      hl, s_lap
+        ld      de, 320-8-11*8
+        jp      draw_text
+
+; two_dig: A (0-99) -> E, D = its two digits (ASCII)
+two_dig:
+        ld      e, '0'
+td_l:
+        cp      10
+        jr      c, td_d
+        sub     10
+        inc     e
+        jr      td_l
+td_d:
+        add     a, '0'
+        ld      d, a
+        ret
+
+; CannonBall OStats::convert_speed_score (BCD), by speed / 16
+st_conv     DW  0000h, 0010h, 0020h, 0030h, 0040h, 0050h, 0060h, 0080h, 0110h, 0150h
+            DW  0200h, 0260h, 0330h, 0410h, 0500h, 0600h, 0710h, 0830h, 0960h, 1100h
+            DW  1250h
+s_time      DB  "TIME 75", 0
+s_score     DB  "SCORE 00000000", 0
+s_lap       DB  "LAP 0'00", 34, "00", 0
+st_sig_a    DB  0FFh
+st_sig_b    DB  0FFh
