@@ -10,7 +10,7 @@ import struct
 import romdata
 
 PAGE = 0x2000
-DATA_FMT = 7                          # NEXTRUN.DAT format; the engine refuses other versions
+DATA_FMT = 8                          # NEXTRUN.DAT format; the engine refuses other versions
 DATA_FIRST, DATA_LAST = 40, 97
 CAR_PAGE0, CAR_INFO_PAGE = 91, 94
 HEIGHT_PAGE, COLOUR_PAGE, RUNS_PAGE, STAGE_PAGE0 = 40, 42, 44, 46
@@ -145,9 +145,11 @@ def horizon_pages(rom_path, rom0):
     """Directory page then each stage's horizon block. Directory: "NRHZ", then per stage
     (file page index of the block, 0 = page 40; page count) at 16 + 2 * stage."""
     import horizon
-    blocks = horizon.all_blocks(rom_path, rom0)
+    blocks, (flags, glyphs) = horizon.all_blocks(rom_path, rom0)
     d = bytearray(PAGE)
     d[0:4] = b"NRHZ"
+    d[0x80:0xC0] = flags          # the arcade's font: which of ASCII 32..95 it has
+    d[0x100:0x300] = glyphs       # and their 8x8 glyphs
     out, idx = [], HZ_DIR_PAGE + 1 - DATA_FIRST
     for i, b in enumerate(blocks):
         d[16 + 2 * i], d[17 + 2 * i] = idx, len(b) // PAGE

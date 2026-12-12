@@ -99,7 +99,7 @@ ld_mag:
         djnz    ld_mag
         ld      a, (hl)                 ; format
         cp      DATA_FMT
-        jr      nz, ld_old
+        jp      nz, ld_old
         inc     hl
         ld      a, (hl)                 ; first page
         ld      (ld_page), a
@@ -151,6 +151,41 @@ ld_hz:
         ld      de, hz_dir
         ld      bc, 30
         ldir
+        NREG    56h, 0                  ; the arcade's font over the stand-in (bank 0)
+        ld      hl, 0E080h
+        ld      de, FONT_TAB
+        ld      c, 64
+ld_fg:
+        ld      a, (hl)
+        or      a
+        jr      z, ld_fn
+        push    hl
+        push    bc
+        ld      a, l                    ; glyph at E100h + k * 8
+        sub     80h
+        ld      l, a
+        ld      h, 0
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        ld      bc, 0E100h
+        add     hl, bc
+        push    de
+        ld      bc, 8
+        ldir
+        pop     de
+        pop     bc
+        pop     hl
+ld_fn:
+        inc     hl
+        ex      de, hl
+        ld      a, c
+        ld      bc, 8
+        add     hl, bc
+        ld      c, a
+        ex      de, hl
+        dec     c
+        jr      nz, ld_fg
         ld      a, (fh)
         call    f_close
         ld      hl, s_blank
@@ -291,10 +326,10 @@ msg_len:
         inc     bc
         jr      msg_len
 msg_x:
-        ld      h, b
+        ld      h, b                    ; x = 160 - 4 * length
         ld      l, c
-        add     hl, bc
-        add     hl, bc
+        add     hl, hl
+        add     hl, hl
         ex      de, hl
         ld      hl, 160
         or      a

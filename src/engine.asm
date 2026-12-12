@@ -155,6 +155,7 @@ hair_cnt        DB 0
 hair            DB 0
 gear_old        DB 0
 hud_buf         DS 12
+bld_txt         DB "BUILD ", 0,0,0,0,0,0,0,0,0, 0
 
 ; ---------------------------------------------------------------------------
         ORG     8000h
@@ -270,7 +271,12 @@ no_dma:
         ld      i, a
         im      2
         call    start_stage
-        call    draw_build              ; the loading messages share the bottom band
+        ld      hl, BUILD_ID+8          ; "BUILD yymmdd.xx" in the bottom band, now in the
+        ld      de, bld_txt+6           ; arcade's font
+        ld      bc, 9
+        ldir
+        ld      hl, bld_txt
+        call    message
         ld      a, 1
         ld      (game_on), a
         ei
@@ -1091,7 +1097,7 @@ dh_lz:
         jr      z, dh_g
         ld      hl, hud_high
 dh_g:
-        ld      de, 320-8-9*6
+        ld      de, 320-8-9*8
         call    draw_text
         ld      a, (fps_disp)
         ld      l, a
@@ -1127,7 +1133,7 @@ dh_bl:
         jr      dh_bl
 dh_fo:
         ld      hl, hud_buf
-        ld      de, 72
+        ld      de, 80
         call    draw_text
         NREG    50h, 0FFh
         ld      a, 0FFh
@@ -1211,21 +1217,17 @@ dt_char:
 dt_ok:
         ld      l, a
         ld      h, 0
-        ld      b, h
-        ld      c, l
         add     hl, hl
         add     hl, hl
-        add     hl, bc                  ; *5
+        add     hl, hl                  ; * 8
         ld      bc, FONT_TAB
         add     hl, bc
-        ld      b, 5
+        ld      b, 8
 dt_col:
         ld      a, (hl)
         inc     hl
         call    dt_column
         djnz    dt_col
-        xor     a
-        call    dt_column               ; gap
         pop     hl
         jr      dt_char
 
@@ -1249,7 +1251,7 @@ dt_column:
         ld      h, a
         ld      a, (dt_row)
         ld      l, a
-        ld      b, 7
+        ld      b, 8
 dc_row:
         rrc     c
         sbc     a, a                    ; FFh if the bit was set, else 0

@@ -147,9 +147,37 @@ def stage_block(rom0, planes, i):
     return bytes(out.ljust(n * PAGE, b"\0"))
 
 
+def font_code(ch):
+    """Text-layer tile of an ASCII character in the arcade's font (None: not in it)."""
+    if "A" <= ch <= "Z" or "0" <= ch <= "9" or ch == "-":
+        return ord(ch)
+    if ch == ".":
+        return 0x5B
+    return None
+
+
+def font_page(planes):
+    """Glyph flags (64 bytes, ASCII 32..95) and 8x8 glyphs (8 column bytes each, bit 0 =
+    top row) from the player's tile ROMs, for the directory page at 80h / 100h."""
+    flags, glyphs = bytearray(64), bytearray(512)
+    for k in range(64):
+        code = font_code(chr(32 + k))
+        if code is None:
+            continue
+        flags[k] = 1
+        for x in range(8):
+            col = 0
+            for y in range(8):
+                i = code * 8 + y
+                if ((planes[0][i] | planes[1][i] | planes[2][i]) >> (7 - x)) & 1:
+                    col |= 1 << y
+            glyphs[k * 8 + x] = col
+    return bytes(flags), bytes(glyphs)
+
+
 def all_blocks(rom_path, rom0):
     planes = load_tiles(rom_path)
-    return [stage_block(rom0, planes, i) for i in range(15)]
+    return [stage_block(rom0, planes, i) for i in range(15)], font_page(planes)
 
 
 # ---------------------------------------------------------------------------

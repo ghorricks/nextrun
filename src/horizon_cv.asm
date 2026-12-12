@@ -77,6 +77,7 @@ hb_w:
         ld      (hz_stage), a
         cp      15
         jr      nz, hb_stage
+        call    hz_font                 ; the arcade's font into the directory page
         ; the directory into its page (file page index HZ_FIRST - 1)
         call    map_std
         ld      bc, HZ_DSEEK_HI
@@ -931,6 +932,118 @@ hc_have:
         pop     hl
         ld      (hl), a
         ret
+
+; hz_font: which of ASCII 32..95 the arcade's text tiles have (80h+) and their 8x8
+; glyphs, 8 column bytes each, bit 0 = top row (100h+), in the directory page
+hz_font:
+        ld      c, 0
+hf_k:
+        ld      a, c
+        add     a, 32
+        call    hf_code
+        jr      c, hf_n
+        ld      l, a                    ; rows: the three planes ORed
+        ld      h, 0
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        ld      a, h
+        or      0C0h
+        ld      h, a
+        xor     a
+        ld      (hf_row), a
+        ld      (hf_row+1), a
+        ld      (hf_row+2), a
+        ld      (hf_row+3), a
+        ld      (hf_row+4), a
+        ld      (hf_row+5), a
+        ld      (hf_row+6), a
+        ld      (hf_row+7), a
+        ld      b, PG_PLANE
+hf_p:
+        ld      a, b
+        NREGA   56h
+        push    hl
+        ld      de, hf_row
+        ld      a, 8
+hf_y:
+        push    af
+        ld      a, (de)
+        or      (hl)
+        ld      (de), a
+        inc     hl
+        inc     de
+        pop     af
+        dec     a
+        jr      nz, hf_y
+        pop     hl
+        ld      a, b
+        add     a, 8
+        ld      b, a
+        cp      PG_PLANE+24
+        jr      nz, hf_p
+        NREG    57h, PG_DIR
+        ld      a, c                    ; flag
+        add     a, 80h
+        ld      l, a
+        ld      h, 0E0h
+        ld      (hl), 1
+        ld      l, c                    ; glyph at 100h + k * 8
+        ld      h, 0
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        ld      de, 0E100h
+        add     hl, de
+        ld      b, 80h                  ; column x: bit 7 - x of each row
+hf_x:
+        push    hl
+        ld      hl, hf_row+7
+        ld      e, 0
+        ld      d, 8
+hf_b:
+        ld      a, (hl)
+        and     b
+        add     a, 0FFh                 ; carry = pixel
+        rl      e
+        dec     hl
+        dec     d
+        jr      nz, hf_b
+        pop     hl
+        ld      (hl), e
+        inc     hl
+        srl     b
+        jr      nc, hf_x
+hf_n:
+        inc     c
+        ld      a, c
+        cp      64
+        jp      nz, hf_k
+        ret
+; hf_code: A = ASCII -> A = its text tile, carry if the font has none
+hf_code:
+        cp      '-'
+        ret     z
+        cp      '.'
+        jr      nz, hfc_1
+        ld      a, 5Bh
+        or      a
+        ret
+hfc_1:
+        cp      '0'
+        jr      c, hfc_no
+        cp      '9'+1
+        ccf
+        ret     nc
+        cp      'A'
+        jr      c, hfc_no
+        cp      'Z'+1
+        ccf
+        ret
+hfc_no:
+        scf
+        ret
+hf_row      DS  8
 
 hz_magic    DB  "NRHZ"
 hz_stage    DB  0

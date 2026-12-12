@@ -6,8 +6,8 @@
 ; road, horizon; 64+ kept for high scores.
 ; ---------------------------------------------------------------------------
 
-MN_X        EQU 84                      ; labels
-MN_VX       EQU 204                     ; values
+MN_X        EQU 56                      ; labels
+MN_VX       EQU 232                     ; values
 MN_Y0       EQU 92                      ; first item row (Layer 2 rows)
 MN_DY       EQU 12
 MN_ITEMS    EQU 6
@@ -36,15 +36,15 @@ mm_f:
         NREG    44h, 0
         call    mn_box
         ld      hl, s_mtitle
-        ld      de, 112
+        ld      de, 104
         ld      a, 70
         call    mn_text
         ld      hl, s_mhint1
-        ld      de, 92
+        ld      de, 68
         ld      a, 170
         call    mn_text
         ld      hl, s_mhint2
-        ld      de, 92
+        ld      de, 68
         ld      a, 180
         call    mn_text
 mm_loop:
@@ -271,9 +271,9 @@ mn_text:
         ld      (dt_row), a
         jp      dt_char
 
-; mn_box: black box over the shown screen, x 72..247, rows 62..190
+; mn_box: black box over the shown screen, x 40..279, rows 62..190
 mn_box:
-        ld      de, 72
+        ld      de, 40
 mb_col:
         ld      a, e                    ; page for column x
         and     0E0h
@@ -295,8 +295,11 @@ mb_row:
         inc     l
         djnz    mb_row
         inc     de
+        ld      a, d
+        or      a
+        jr      z, mb_col
         ld      a, e
-        cp      248
+        cp      280-256
         jr      nz, mb_col
         ret
 
