@@ -65,10 +65,6 @@ route_next:
 
 ; stage_hud: "STAGE n" and the route map in both screens
 stage_hud:
-        NREG    43h, 10h                ; red for the route
-        NREG    40h, SH_RED
-        NREG    44h, 0E0h
-        NREG    44h, 0
         ld      a, (back_bank)
         push    af
         ld      a, L2_BANK_A

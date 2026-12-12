@@ -319,7 +319,8 @@ main_loop:
         call    pipeline
         call    render
         call    hz_draw                 ; horizon over the sky
-        call    fps_draw                ; frame rate, top middle (F)
+        ld      hl, fps_draw            ; frame rate, top middle (F)
+        call    b0_call
         call    draw_hud
         call    request_flip
         jr      main_loop
@@ -340,7 +341,9 @@ isr:
         ld      (flip_req), a
 isr_nf:
         push    ix
-        call    put_sprites
+        ld      a, (spr_busy)
+        or      a
+        call    z, put_sprites
         call    ay_isr                  ; the 128's music (NEXTRUN.AY), 50 times a second
         pop     ix
         pop     hl
@@ -507,7 +510,8 @@ lc_p0   DB      0
 ; car_upload: the 3 steering frames for slope A (0-2) into sprite slots 0, 18, 36
 car_upload:
         ld      (car_incl_up), a
-        di                              ; the ISR uses port 303Bh too
+        ld      hl, spr_busy            ; the ISR uses port 303Bh too: it leaves the
+        inc     (hl)                    ; sprites alone meanwhile (interrupts stay on)
         ld      c, 0
         ld      hl, car_src
         ld      a, (car_incl_up)
@@ -530,8 +534,11 @@ cu_lv:
         ld      c, a
         cp      54
         jr      nz, cu_lv
-        jp      ints_back
+        xor     a
+        ld      (spr_busy), a
+        ret
 car_incl_up DB  0
+spr_busy    DB  0
 
 ; pat_upload: B patterns from NEXTRUN.DAT pattern A (pages 91-93) to sprite slot C (even)
 pat_upload:
@@ -1234,47 +1241,6 @@ dh_g:
 
 ; fps_draw: "nn FPS" at the top middle of the picture (in the sky), every frame when
 ; it is on (F or the menu); those sky lines are drawn again next time
-fps_draw:
-        ld      a, (fps_on)
-        or      a
-        ret     z
-        ld      a, (fps_disp)
-        ld      l, a
-        ld      h, 0
-        ld      ix, fps_txt
-        ld      bc, 10
-        call    hud_digit
-        ld      a, l
-        add     a, '0'
-        ld      (ix+0), a
-        ld      a, (fps_txt)
-        cp      '0'
-        jr      nz, fd_1
-        ld      a, ' '
-        ld      (fps_txt), a
-fd_1:
-        ld      a, 1
-        ld      (dt_trans), a
-        ld      a, 16+4
-        ld      (dt_row), a
-        ld      hl, fps_txt
-        ld      de, 160-6*4
-        call    draw_text
-        xor     a
-        ld      (dt_trans), a
-        ld      a, 4
-        ld      (dt_row), a
-        NREG    50h, 0FFh
-        ld      hl, (lstate)            ; arcade lines 4-11: sky again next time
-        ld      de, 4
-        add     hl, de
-        ld      b, 8
-fd_l:
-        ld      (hl), 0
-        inc     hl
-        djnz    fd_l
-        ret
-fps_txt DB      "00 FPS", 0
 
 ; hud_reset: both buffers' HUD must be redrawn
 hud_reset:

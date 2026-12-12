@@ -228,3 +228,46 @@ s_score     DB  "SCORE 00000000", 0
 s_lap       DB  "LAP 0'00", 34, "00", 0
 st_sig_a    DB  0FFh
 st_sig_b    DB  0FFh
+
+; fps_draw: "nn FPS" in the sky, top middle (F)
+fps_draw:
+        ld      a, (fps_on)
+        or      a
+        ret     z
+        ld      a, (fps_disp)
+        ld      l, a
+        ld      h, 0
+        ld      ix, fps_txt
+        ld      bc, 10
+        call    hud_digit
+        ld      a, l
+        add     a, '0'
+        ld      (ix+0), a
+        ld      a, (fps_txt)
+        cp      '0'
+        jr      nz, fd_1
+        ld      a, ' '
+        ld      (fps_txt), a
+fd_1:
+        ld      a, 1
+        ld      (dt_trans), a
+        ld      a, 16+4
+        ld      (dt_row), a
+        ld      hl, fps_txt
+        ld      de, 160-6*4
+        call    draw_text
+        xor     a
+        ld      (dt_trans), a
+        ld      a, 4
+        ld      (dt_row), a
+        NREG    50h, 0FFh
+        ld      hl, (lstate)            ; arcade lines 4-11: sky again next time
+        ld      de, 4
+        add     hl, de
+        ld      b, 8
+fd_l:
+        ld      (hl), 0
+        inc     hl
+        djnz    fd_l
+        ret
+fps_txt DB      "00 FPS", 0

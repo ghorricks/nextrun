@@ -6,6 +6,7 @@
 ; ---------------------------------------------------------------------------
 
 ay_load:
+        NREG    0CCh, 1                 ; the screen interrupt may break into a DMA transfer
         xor     a
         ld      (ay_ok), a
         ld      ix, fn_ay
@@ -102,7 +103,7 @@ al_ce:
         pop     hl
         ld      a, (al_i)
         or      a
-        jr      nz, al_next
+        jp      nz, al_next
         ; the first tune's entry points and memory block (the others share them)
         push    hl
         ld      de, 10
@@ -141,14 +142,14 @@ al_ce:
         ret     c
         ld      bc, (al_len)
         add     hl, bc
-        jr      c, al_bad
+        jp      c, al_bad
         ld      a, h
         cp      0E0h
         jr      c, al_fit
-        jr      nz, al_bad
+        jp      nz, al_bad
         ld      a, l
         or      a
-        jr      nz, al_bad
+        jp      nz, al_bad
 al_fit:
         NREG    50h, PG_AY              ; copy it to page PG_AY (slot 0 meanwhile)
         ld      hl, 0
@@ -164,6 +165,52 @@ al_fit:
         ld      hl, (al_src)
         ld      bc, (al_len)
         ldir
+        ; its Fuller Box writes: port 5Fh is the Next's right DAC (a buzz), so they go
+        ld      hl, 0
+al_fp:
+        ld      a, (hl)
+        cp      0D3h                    ; out (5Fh), a
+        jr      nz, al_f2
+        inc     hl
+        ld      a, (hl)
+        dec     hl
+        cp      5Fh
+        jr      nz, al_f2
+        ld      (hl), 0
+        inc     hl
+        ld      (hl), 0
+        dec     hl
+al_f2:
+        ld      a, (hl)                 ; ld bc, FF3Fh / out (c), d
+        cp      01h
+        jr      nz, al_f3
+        inc     hl
+        ld      a, (hl)
+        dec     hl
+        cp      3Fh
+        jr      nz, al_f3
+        push    hl
+        inc     hl
+        inc     hl
+        inc     hl
+        ld      a, (hl)
+        cp      0EDh
+        jr      nz, al_f4
+        inc     hl
+        ld      a, (hl)
+        and     0C7h
+        cp      41h                     ; out (c), r
+        jr      nz, al_f4
+        ld      (hl), 0
+        dec     hl
+        ld      (hl), 0
+al_f4:
+        pop     hl
+al_f3:
+        inc     hl
+        ld      a, h
+        cp      20h
+        jr      c, al_fp
         NREG    50h, 0FFh
 al_next:
         ld      a, (al_i)
