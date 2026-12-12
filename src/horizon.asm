@@ -12,7 +12,7 @@
 PG_HZ       EQU 96                      ; stage block (up to 11 pages)
 HZ_PHYS     EQU 10h                     ; page 96: physical 100000h
 HZ_MAP      EQU 288                     ; front map offset in the block
-HZ_STAGES   EQU 1                       ; stages with a horizon (15 = all)
+HZ_STAGES   EQU 15                      ; stages with a horizon (15 = all)
 PG_HZ_TOP   EQU 117                     ; last page used (2MB test)
 
 ; hz_probe: horizon only with the blitter and RAM up to page 117
