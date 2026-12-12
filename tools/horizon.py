@@ -29,6 +29,8 @@ TILE_PAL_SEL, TILE_PAL_DATA, TILEMAP_PALS = 0x16FD8, 0x17050, 0xDF9C
 FG_COLS, BG_COLS = 256, 192
 HDR, PAL_OFF, MAP_OFF = 32, 32, 288
 PAGE = 0x2000
+FG_PAGES = [(0, 1), (1, 2), (2, 3), (3, 0)]   # page select (TILES_PAGE_FG1 / BG1), by bits 9-10
+BG_PAGES = [(0, 1), (1, 2), (2, 0)]
 V_OFF = 10                            # tilemap v-scroll offset (the same for every stage)
 
 # per-level palette patches (OTiles::init_tilemap_palette): (blocks-1, source offset, palette RAM offset)
@@ -207,15 +209,25 @@ class Scroll:
                 self.h_scr = s32(self.h_scr + dx)
         self.hb = (self.hb + self.hy2) >> 1
 
-    def fg_x0(self):
-        """Panorama x (0..2047) of screen column 0."""
-        h = s16(-(self.h_scr >> 16))
-        return (192 - h) % 2048
+    # The hardware takes only the low 9 bits of each layer's scroll; bits 9-10 pick
+    # which two 512-pixel name tables sit left (TL) and right (TR) in its 1024 window.
+    def fg_hs(self):
+        return (-(self.h_scr >> 16)) & 0xFFFF
 
-    def bg_x0(self):
+    def bg_hs(self):
         h = (-(self.h_scr >> 16)) & 0x7FF
-        h = (h + (h << 1)) >> 2
-        return (192 - h) % 1536
+        return (h + (h << 1)) >> 2
+
+    @staticmethod
+    def col_map(hs, pages):
+        """Panorama x (page * 512 + x in page) of each of the 320 screen columns."""
+        tl, tr = pages[(hs >> 9) & 3]
+        s = (192 - (hs & 0x1FF)) & 1023
+        out = []
+        for c in range(320):
+            v = (s + c) & 1023
+            out.append((tl if v < 512 else tr) * 512 + (v & 511))
+        return out
 
     def bottom(self):
         """Arcade line just below the layers' last row."""
@@ -230,12 +242,13 @@ def render(frame, block, scroll, road_top):
     bot = scroll.bottom()
     fg_map = MAP_OFF
     bg_map = MAP_OFF + FG_COLS * fh * 2
-    for base, cols, h, x0 in ((bg_map, BG_COLS, bh, scroll.bg_x0()), (fg_map, FG_COLS, fh, scroll.fg_x0())):
+    for base, cols, h, cmap in ((bg_map, BG_COLS, bh, Scroll.col_map(scroll.bg_hs(), BG_PAGES)),
+                                (fg_map, FG_COLS, fh, Scroll.col_map(scroll.fg_hs(), FG_PAGES))):
         if not h:
             continue
         top = bot - 8 * h
         for c in range(320):
-            px = (x0 + c) % (cols * 8)
+            px = cmap[c]
             t = px >> 3
             for r in range(h):
                 n = struct.unpack_from("<H", block, base + (t * h + r) * 2)[0]

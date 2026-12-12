@@ -154,6 +154,11 @@ while frames_checked < FRAMES and budget < 400_000_000:
                 m.wr(syms["car_x"], (-wd) & 0xFF); m.wr(syms["car_x"] + 1, ((-wd) >> 8) & 0xFF)
             m.wr(syms["road_pos"] + 2, j & 0xFF)
             m.wr(syms["road_pos"] + 3, j >> 8)
+            if os.environ.get("HSCR"):                       # force the horizon scroll
+                hv = int(os.environ["HSCR"].split(",")[plan_i - 1]) & 0xFFFF
+                m.wr(syms["hz_target"], 0xC9)               # keep the target
+                for a, v in ((syms["hz_tgt"], hv), (syms["hz_hscr"] + 2, hv), (syms["hz_hscr"], 0)):
+                    m.wr(a, v & 0xFF); m.wr(a + 1, v >> 8)
             m.wr(syms["speed"], 0 if IL else 250)
             m.wr(syms["speed"] + 1, 0)
         m.wr(syms["x_first"], 1)       # the engine works the curve out every 2nd frame:
@@ -193,7 +198,7 @@ while frames_checked < FRAMES and budget < 400_000_000:
                     cols[x][y] = ref[y * 320 + x]
             horizon.render(cols, HZ_BLOCKS[v8("stage")], sc, road_top)
             ref = bytearray(cols[x][y] for y in range(256) for x in range(320))
-            print(f"   horizon: x0 front {sc.fg_x0()} back {sc.bg_x0()} bottom {sc.bottom()} road {road_top}")
+            print(f"   horizon: scroll front {sc.fg_hs()} back {sc.bg_hs()} bottom {sc.bottom()} road {road_top}")
         # road 1's palette entries 9-16 hold the same colours as road 0's 1-8
         same = lambda c: c - 8 if 9 <= c <= 16 else c
         diff = [i for i in range(320 * 256) if same(z[i]) != same(ref[i]) and 16 <= i // 320 < 240]

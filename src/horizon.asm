@@ -85,10 +85,12 @@ hl_pal:
         inc     hl
         NREGA   44h
         djnz    hl_pal
-        xor     a
-        ld      (hz_fg+6), a            ; rings empty
-        ld      (hz_bg+6), a
-        inc     a
+        ld      hl, hz_tags             ; rings empty
+        ld      de, hz_tags+1
+        ld      bc, 127
+        ld      (hl), 0FFh
+        ldir
+        ld      a, 1
         ld      (hz_snap), a
         ld      (hz_on), a
         ret
@@ -316,15 +318,13 @@ hd_top:
 hd_tf:
         ld      a, b
         ld      (hd_road), a
-        ; x0 of each layer
-        ld      hl, (hz_hscr+2)         ; front: (192 + h) & 2047
-        ld      de, 192
-        add     hl, de
-        ld      a, h
-        and     7
-        ld      h, a
-        ld      (hz_fg+10), hl
-        ld      hl, (hz_hscr+2)         ; back: (-h) & 7FFh, * 3 / 4, 192 - that mod 1536
+        ; each layer: the hardware's 9-bit scroll and its page pair
+        ld      hl, (hz_hscr+2)         ; front: -h
+        call    neg_hl
+        ld      ix, hz_fg
+        ld      de, hz_fgp
+        call    hz_view
+        ld      hl, (hz_hscr+2)         ; back: ((-h) & 7FFh) * 3 / 4
         call    neg_hl
         ld      a, h
         and     7
@@ -337,15 +337,9 @@ hd_tf:
         rr      l
         srl     h
         rr      l
-        ex      de, hl
-        ld      hl, 192
-        or      a
-        sbc     hl, de
-        jr      nc, hd_bx
-        ld      de, 1536
-        add     hl, de
-hd_bx:
-        ld      (hz_bg+10), hl
+        ld      ix, hz_bg
+        ld      de, hz_bgp
+        call    hz_view
         ; the block's maps in slots 6-7
         NREG    56h, PG_HZ
         NREG    57h, PG_HZ+1
@@ -543,7 +537,42 @@ mh_d:
         ret
 
 ; ---------------------------------------------------------------------------
-; ring_update: make the ring hold the 41 tile columns from x0 >> 3
+; hz_view: layer IX at scroll HL (page pairs at DE): left/right name tables for
+; bits 9-10, window start S = (192 - (HL & 1FFh)) & 3FFh
+hz_view:
+        ld      a, h
+        srl     a
+        and     3
+        add     a, a
+        add     a, e
+        ld      e, a
+        jr      nc, hv_1
+        inc     d
+hv_1:
+        ld      a, (de)
+        ld      (ix+12), a              ; left table's first tile column
+        inc     de
+        ld      a, (de)
+        ld      (ix+13), a              ; right table's
+        ld      a, h
+        and     1
+        ld      h, a
+        ex      de, hl
+        ld      hl, 192
+        or      a
+        sbc     hl, de
+        ld      a, h
+        and     3
+        ld      h, a
+        ld      (ix+10), l
+        ld      (ix+11), h
+        ret
+
+hz_fgp  DB      0, 64, 64, 128, 128, 192, 192, 0
+hz_bgp  DB      0, 64, 64, 128, 128, 0
+
+; ring_update: the 41 tile columns from S >> 3 of the 1024 window; ring slot = column
+; & 63, tagged with its table's first column (FFh = empty)
 ring_update:
         ld      l, (ix+10)
         ld      h, (ix+11)
@@ -554,119 +583,37 @@ ring_update:
         srl     h
         rr      l
         ld      a, l
-        ld      (ru_need), a            ; first tile column needed (< 256)
-        ld      a, (ix+6)
-        or      a
-        jp      z, ru_reset
-        ; d = (need - have_lo) mod Wt, as -Wt/2 .. Wt/2
-        ld      a, (ru_need)
-        sub     (ix+5)
-        jr      nc, ru_d0
-        add     a, (ix+4)               ; + Wt (0 = 256: no change)
-ru_d0:
-        ld      c, a                    ; 0 .. Wt-1
-        ld      a, (ix+4)
-        srl     a
-        or      a
-        jr      nz, ru_half
-        ld      a, 128                  ; Wt 256
-ru_half:
+        ld      (ru_v), a
+        ld      b, 41
+ru_l:
+        push    bc
+        ld      a, (ru_v)
+        and     127
+        ld      c, a
+        cp      64
+        ld      a, (ix+12)
+        jr      c, ru_tl
+        ld      a, (ix+13)
+ru_tl:
         ld      b, a
         ld      a, c
-        cp      b
-        jr      nc, ru_left             ; d >= Wt/2: moved left
-        ; moved right (or not): new end = d + 41
-        add     a, 41
-        cp      (ix+6)
-        ret     c
-        ret     z                       ; still inside
-        ld      a, c
-        cp      64
-        jr      nc, ru_reset
-        add     a, 41
-        ld      (ru_end), a
-        ld      a, (ix+6)               ; draw columns have_n .. end - 1
-ru_r:
-        push    af
-        call    ru_abs
-        call    ring_col
-        pop     af
-        inc     a
-        ld      hl, ru_end
-        cp      (hl)
-        jr      nz, ru_r
-        ld      a, (ru_end)
-        cp      65
-        jr      c, ru_rn
-        sub     64                      ; drop from the left
-        call    ru_abs
-        ld      (ix+5), a
-        ld      a, 64
-ru_rn:
-        ld      (ix+6), a
-        ret
-ru_left:
-        ld      a, (ix+4)               ; moved left by Wt - d (Wt 0 = 256: mod 256)
-        sub     c
-        cp      24
-        jr      nc, ru_reset
-        ld      (ru_end), a
-        ld      a, (ru_need)            ; new first column
-        ld      (ix+5), a
-        xor     a
-ru_l:
-        push    af
-        call    ru_abs
-        call    ring_col
-        pop     af
-        inc     a
-        ld      hl, ru_end
-        cp      (hl)
-        jr      nz, ru_l
-        ld      a, (ix+6)               ; count += moved, at most 64
-        add     a, (hl)
-        cp      65
-        jr      c, ru_ln
-        ld      a, 64
-ru_ln:
-        ld      (ix+6), a
-        ret
-ru_reset:
-        ld      a, (ru_need)
-        ld      (ix+5), a
-        ld      a, 41
-        ld      (ix+6), a
-        xor     a
-ru_f:
-        push    af
-        call    ru_abs
-        call    ring_col
-        pop     af
-        inc     a
-        cp      41
-        jr      nz, ru_f
-        ret
-
-; ru_abs: A = (first ring column + A) mod Wt
-ru_abs:
-        ld      l, a
-        ld      h, 0
-        ld      e, (ix+5)
-        ld      d, h
-        add     hl, de
-        ld      a, (ix+4)
-        or      a
-        jr      nz, ra_m
-        ld      a, l                    ; Wt 256
-        ret
-ra_m:
+        and     63
         ld      e, a
-ra_l:
-        or      a
-        sbc     hl, de
-        jr      nc, ra_l
+        ld      d, 0
+        ld      l, (ix+14)
+        ld      h, (ix+15)
         add     hl, de
-        ld      a, l
+        ld      a, b
+        cp      (hl)
+        jr      z, ru_have
+        ld      (hl), a
+        add     a, e
+        call    ring_col
+ru_have:
+        ld      hl, ru_v
+        inc     (hl)
+        pop     bc
+        djnz    ru_l
         ret
 
 ; ring_col: tile column A of layer IX into ring slot A & 63
@@ -815,20 +762,25 @@ rc_n:
         jp      nz, rc_row
         ret
 
-; layers: +0 rows, +1 pitch, +2 map offset, +4 tile columns (0 = 256),
-; +5 first ring column, +6 ring columns held, +7 ring address (24-bit), +10 x0
+; layers: +0 rows, +1 pitch, +2 map offset, +7 ring address (24-bit), +10 window
+; start S, +12/+13 left/right table's first tile column, +14 ring tags
 hz_fg   DB      0, 24
         DW      HZ_MAP
         DB      0, 0, 0
         DW      6000h                   ; page 107: 116000h
         DB      11h
         DW      0
+        DB      0, 0
+        DW      hz_tags
 hz_bg   DB      0, 144
         DW      0
-        DB      192, 0, 0
+        DB      0, 0, 0
         DW      0A000h                  ; page 109: 11A000h
         DB      11h
         DW      0
+        DB      0, 0
+        DW      hz_tags+64
+hz_tags DS      128
 
 hz_ok   DB      0
 hz_on   DB      0
@@ -849,8 +801,7 @@ hl_cnt  DB      0
 hl_r0   DW      0
 hl_n    DW      0
 hl_n2   DW      0
-ru_need DB      0
-ru_end  DB      0
+ru_v    DB      0
 rc_t    DB      0
 rc_map  DW      0
 rc_d    DS      3
