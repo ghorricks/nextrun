@@ -506,7 +506,12 @@ c_get1      DB  "mkdir -p /ram/nr && cd /ram/nr && stty raw -echo && echo R", 34
 c_get2      DB  " > nrsound.gz; stty sane; echo D", 34, 34, "N", 13, 0
 c_snd       DB  "stty raw -echo && echo R", 34, 34, "DY && head -c 229376 > snd.bin; stty sane; echo D", 34, 34, "N", 13, 0
 c_fin       DB  "gunzip -f nrsound.gz && chmod +x nrsound && echo 1 > v1 && echo N", 34, 34, "ROK", 13, 0
-c_keep      DB  "(nextpi-admin_enable; mkdir -p /opt/nextrun && cp nrsound snd.bin v1 /opt/nextrun/ && sync; "
+; keep: /opt (RAM on an overlay root), and on the card itself: AlpineNext's root is an
+; overlay with the SD partition read-only at /media/root-ro, so it is remounted to write
+c_keep      DB  "(nextpi-admin_enable; mkdir -p /opt/nextrun && cp nrsound snd.bin v1 /opt/nextrun/; "
+            DB  "R=/media/root-ro; if [ -d $R/opt ] && mount -o remount,rw $R; then "
+            DB  "mkdir -p $R/opt/nextrun && cp nrsound snd.bin v1 $R/opt/nextrun/; sync; "
+            DB  "mount -o remount,ro $R; fi; sync; "
             DB  "nextpi-admin_disable) >/dev/null 2>&1; echo N", 34, 34, "RDN", 13, 0
 c_run_p     DB  "/opt/nextrun/nrsound /opt/nextrun", 13, 0
 c_run_r     DB  "/ram/nr/nrsound /ram/nr", 13, 0
