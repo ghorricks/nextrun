@@ -132,6 +132,7 @@ hb_snd:
         jr      c, hb_fail
         ld      a, (dfh)
         call    f_close
+        call    spr_build               ; the roadside scenery graphics (NEXTRUN.SPR)
         pop     af
         jp      po, hb_di
         ei
@@ -1176,3 +1177,810 @@ to_mask     DB  0
 to_tb       DS  24
 hc_rgb      DS  2
 hz_par      DS  150
+
+; ---------------------------------------------------------------------------
+; spr_build: the roadside scenery graphics -> NEXTRUN.SPR (as sprites.spr_file).
+; The sprite types the 15 stages' scenery lists use (CPU 0's tables, PG_SCN), then
+; for each sprite ROM half: its 4 files whole into SP_FILE0.., and the four smaller
+; frames of every used type that live in that half decoded into 4-bit 16x16
+; patterns (SP_OUT..), with an index page (SP_IDX). Errors: no file (no graphics).
+spr_build:
+        call    map_std
+        ld      hl, s_sprg
+        call    message
+        ; clear the output and index pages
+        ld      a, SP_OUT
+        ld      b, SP_OUTN+1            ; (SP_IDX follows SP_OUT's pages)
+sb_clr:
+        push    bc
+        push    af
+        NREGA   57h
+        ld      hl, 0E000h
+        ld      de, 0E001h
+        ld      bc, 1FFFh
+        ld      (hl), 0
+        ldir
+        pop     af
+        pop     bc
+        inc     a
+        djnz    sb_clr
+        call    sp_used
+        ld      hl, 0
+        ld      (sp_pat), hl
+        ld      ix, fn_zip
+        call    f_open_r
+        ret     c
+        ld      (zfh), a
+        xor     a
+        ld      (sp_half), a
+sb_half:
+        call    map_std
+        ld      a, (sp_half)
+        add     a, 5
+        ld      (zp_pass), a
+        xor     a
+        ld      (zp_found), a
+        call    zip_pass
+        ld      a, (zp_found)
+        cp      0Fh                     ; its 4 files
+        jp      nz, sb_zfail
+        call    sp_frames
+        ld      hl, sp_half
+        inc     (hl)
+        ld      a, (hl)
+        cp      2
+        jr      nz, sb_half
+        call    map_std
+        ld      a, (zfh)
+        call    f_close
+        ; NEXTRUN.SPR: header, index page, pattern pages
+        ld      hl, (sp_pat)
+        ld      de, 63
+        add     hl, de
+        add     hl, hl
+        add     hl, hl
+        ld      a, h                    ; (n + 63) / 64
+        ld      (sp_hdr+6), a
+        ld      (sp_npg), a
+        ld      a, (dfh)
+        ld      (sp_dfh), a
+        ld      ix, fn_spr
+        ld      b, 0Eh                  ; write, create or truncate
+        ld      a, '*'
+        rst     8
+        DB      F_OPEN
+        ret     c
+        ld      (dfh), a
+        ld      ix, sp_hdr
+        ld      bc, 16
+        rst     8
+        DB      F_WRITE
+        jr      c, sb_wfail
+        ld      a, SP_IDX
+        call    out_write_p
+        jr      c, sb_wfail
+        ld      a, SP_OUT
+        ld      (sp_wpg), a
+sb_w:
+        ld      a, (sp_npg)
+        ld      b, a
+        ld      a, (sp_wpg)
+        sub     SP_OUT
+        cp      b
+        jr      nc, sb_wd
+        ld      a, (sp_wpg)
+        call    out_write_p
+        jr      c, sb_wfail
+        ld      hl, sp_wpg
+        inc     (hl)
+        jr      sb_w
+sb_wd:
+        call    map_std
+        ld      a, (dfh)
+        call    f_close
+        ld      a, (sp_dfh)
+        ld      (dfh), a
+        or      a
+        ret
+sb_wfail:
+        call    map_std
+        ld      a, (dfh)
+        call    f_close
+        ld      a, (sp_dfh)
+        ld      (dfh), a
+        scf
+        ret
+sb_zfail:
+        call    map_std
+        ld      a, (zfh)
+        call    f_close
+        scf
+        ret
+
+; sp_used: sp_map bit t = sprite type t is in some stage's scenery
+sp_used:
+        ld      hl, sp_map
+        ld      de, sp_map+1
+        ld      bc, 31
+        ld      (hl), 0
+        ldir
+        xor     a
+        ld      (sp_i), a
+su_st:
+        ld      a, (sp_i)
+        ld      e, a
+        ld      d, 0
+        ld      hl, SCN_SID
+        add     hl, de
+        ld      l, (hl)
+        ld      h, 0
+        add     hl, hl
+        add     hl, hl
+        ld      de, 0E528h
+        add     hl, de
+        xor     a
+        call    c32                     ; the stage's entry
+        ld      de, 32
+        add     hl, de
+        adc     a, 0
+        call    c32                     ; its scenery list
+        ld      (sp_a), hl
+        ld      (sp_a+2), a
+        ld      hl, 0
+        ld      (sp_prev), hl
+        ld      (sp_n), hl
+su_pt:
+        ld      hl, (sp_n)
+        ld      de, 300
+        or      a
+        sbc     hl, de
+        jp      nc, su_next
+        ld      hl, (sp_a)
+        ld      a, (sp_a+2)
+        call    c16                     ; position
+        ld      a, h
+        and     l
+        inc     a
+        jp      z, su_next              ; FFFFh
+        ld      de, (sp_prev)
+        push    hl
+        or      a
+        sbc     hl, de
+        pop     hl
+        jp      c, su_next              ; before the last: the end
+        ld      (sp_prev), hl
+        ld      hl, (sp_a)
+        ld      a, (sp_a+2)
+        ld      de, 3
+        add     hl, de
+        adc     a, 0
+        call    c8                      ; pattern
+        ld      l, a
+        ld      h, 0
+        add     hl, hl
+        add     hl, hl
+        ld      de, 0A43Ch
+        add     hl, de
+        ld      a, 1
+        adc     a, 0                    ; 1A43Ch + pattern * 4
+        call    c32                     ; the pattern's table
+        ld      (sp_tt), hl
+        ld      (sp_tt+2), a
+        inc     hl
+        inc     hl
+        call    c16                     ; reload: (entries - 1) * 8
+        srl     h
+        rr      l
+        srl     h
+        rr      l
+        srl     h
+        rr      l
+        inc     hl
+        ld      (sp_cnt), hl
+        ld      hl, (sp_tt)
+        ld      a, (sp_tt+2)
+        ld      de, 9                   ; first entry + 5: its type
+        add     hl, de
+        adc     a, 0
+su_ty:
+        push    af
+        push    hl
+        call    c8
+        ld      c, a                    ; set bit c
+        srl     a
+        srl     a
+        srl     a
+        ld      e, a
+        ld      d, 0
+        ld      hl, sp_map
+        add     hl, de
+        ld      a, c
+        and     7
+        ld      b, a
+        ld      a, 1
+        jr      z, su_b0
+su_sh:
+        add     a, a
+        djnz    su_sh
+su_b0:
+        or      (hl)
+        ld      (hl), a
+        pop     hl
+        pop     af
+        ld      de, 8
+        add     hl, de
+        adc     a, 0
+        ld      de, (sp_cnt)
+        dec     de
+        ld      (sp_cnt), de
+        push    af
+        ld      a, d
+        or      e
+        jr      z, su_tyd
+        pop     af
+        jr      su_ty
+su_tyd:
+        pop     af
+        ld      hl, (sp_a)
+        ld      a, (sp_a+2)
+        ld      de, 4
+        add     hl, de
+        adc     a, 0
+        ld      (sp_a), hl
+        ld      (sp_a+2), a
+        ld      hl, (sp_n)
+        inc     hl
+        ld      (sp_n), hl
+        jp      su_pt
+su_next:
+        ld      hl, sp_i
+        inc     (hl)
+        ld      a, (hl)
+        cp      15
+        jp      nz, su_st
+        ret
+
+; sp_frames: every used type's frames 1-4 that are in this half (sp_half)
+sp_frames:
+        xor     a
+        ld      (sp_t), a
+sf_t:
+        ld      a, (sp_t)
+        ld      c, a
+        srl     a
+        srl     a
+        srl     a
+        ld      e, a
+        ld      d, 0
+        ld      hl, sp_map
+        add     hl, de
+        ld      a, c
+        and     7
+        ld      b, a
+        ld      a, (hl)
+        jr      z, sf_b0
+sf_sh:
+        rrca
+        djnz    sf_sh
+sf_b0:
+        rra
+        jr      nc, sf_nt
+        ld      a, (sp_t)
+        ld      l, a
+        ld      h, 0
+        add     hl, hl
+        add     hl, hl
+        ld      de, 1ED2h
+        add     hl, de
+        ld      a, 1                    ; 11ED2h + t * 4
+        call    c32                     ; the type's frame table
+        ld      (sp_ft), hl
+        ld      (sp_ft+2), a
+        ld      a, 1
+        ld      (sp_k), a
+sf_k:
+        ld      a, (sp_k)
+        ld      b, a
+        ld      hl, (sp_ft)
+        ld      a, (sp_ft+2)
+        ld      de, 10
+sf_10:
+        add     hl, de
+        adc     a, 0
+        djnz    sf_10
+        ld      (sp_F), hl
+        ld      (sp_F+2), a
+        ld      de, 7
+        add     hl, de
+        adc     a, 0
+        call    c8                      ; bank
+        ld      (sp_bank), a
+        rrca
+        and     1
+        ld      hl, sp_half
+        cp      (hl)
+        call    z, sp_decode
+        ld      hl, sp_k
+        inc     (hl)
+        ld      a, (hl)
+        cp      5
+        jr      nz, sf_k
+sf_nt:
+        ld      hl, sp_t
+        inc     (hl)
+        jr      nz, sf_t
+        ret
+
+; sp_decode: frame at sp_F -> patterns at sp_pat, index entry
+sp_decode:
+        ld      hl, (sp_F)
+        ld      a, (sp_F+2)
+        inc     hl
+        inc     hl
+        inc     hl
+        call    c8
+        ld      (sp_h), a
+        ld      hl, (sp_F)
+        ld      a, (sp_F+2)
+        ld      de, 5
+        add     hl, de
+        adc     a, 0
+        call    c8
+        ld      (sp_pitch), a
+        ld      hl, (sp_F)
+        ld      a, (sp_F+2)
+        ld      de, 8
+        add     hl, de
+        adc     a, 0
+        call    c16
+        ld      (sp_W), hl              ; word address in the half: (bank & 1) << 16 | offset
+        ld      a, (sp_bank)
+        and     1
+        ld      (sp_W+2), a
+        ; widths: the longest row in words (end marker, at most 64)
+        xor     a
+        ld      (sp_nw), a
+        call    sp_rows0
+pd_wr:
+        call    sp_wcount
+        ld      hl, sp_nw
+        cp      (hl)
+        jr      c, pd_wn
+        ld      (hl), a
+pd_wn:
+        call    sp_rownext
+        jr      nz, pd_wr
+        ; tw = (words + 1) / 2, th = (h + 16) / 16
+        ld      a, (sp_nw)
+        inc     a
+        srl     a
+        ld      (sp_tw), a
+        ld      a, (sp_h)
+        ld      l, a
+        ld      h, 0
+        ld      de, 16
+        add     hl, de
+        srl     h
+        rr      l
+        srl     l
+        srl     l
+        srl     l
+        ld      a, l
+        ld      (sp_th), a
+        ; room?
+        ld      a, (sp_tw)
+        ld      e, a
+        ld      a, (sp_th)
+        ld      b, a
+        ld      d, 0
+        ld      hl, 0
+pd_tt:
+        add     hl, de
+        djnz    pd_tt
+        ld      (sp_tn), hl
+        ld      de, (sp_pat)
+        add     hl, de
+        ld      de, SP_OUTN*64+1
+        or      a
+        sbc     hl, de
+        ret     nc                      ; no room: left out
+        ; index: t * 32 + (k - 1) * 8: first, tw, th, width, rows
+        NREG    57h, SP_IDX
+        ld      a, (sp_t)
+        ld      l, a
+        ld      h, 0
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        ld      a, (sp_k)
+        dec     a
+        add     a, a
+        add     a, a
+        add     a, a
+        ld      e, a
+        ld      d, 0E0h
+        add     hl, de
+        ld      de, (sp_pat)
+        ld      (hl), e
+        inc     hl
+        ld      (hl), d
+        inc     hl
+        ld      a, (sp_tw)
+        ld      (hl), a
+        inc     hl
+        ld      a, (sp_th)
+        ld      (hl), a
+        inc     hl
+        ld      a, (sp_nw)
+        add     a, a
+        add     a, a
+        add     a, a
+        ld      (hl), a
+        inc     hl
+        ld      a, (sp_h)
+        inc     a
+        ld      (hl), a
+        ; L0 = first * 128
+        ld      hl, (sp_pat)
+        xor     a
+        srl     h
+        rr      l
+        rra
+        ld      (sp_L0), a              ; (L0 bits 0-7)
+        ld      (sp_L0+1), hl           ; bits 8-23
+        ld      hl, (sp_pat)
+        ld      de, (sp_tn)
+        add     hl, de
+        ld      (sp_pat), hl
+        ; pixels, row by row
+        xor     a
+        ld      (sp_r), a
+        call    sp_rows0
+pd_row:
+        ; rowL = L0 + (r >> 4) * tw * 128 + (r & 15) * 8
+        ld      a, (sp_r)
+        rrca
+        rrca
+        rrca
+        rrca
+        and     0Fh
+        ld      b, a
+        ld      a, (sp_tw)
+        ld      e, a
+        ld      d, 0
+        ld      hl, 0
+        inc     b
+        jr      pd_ty1
+pd_ty:
+        add     hl, de
+pd_ty1:
+        djnz    pd_ty                   ; HL = tiles above * tw
+        ; * 128 -> A:H:L (24 bits) ... as (HL << 7)
+        xor     a
+        srl     h
+        rr      l
+        rra                             ; H:L:A = HL >> 1 ... = (HL << 7) >> 8
+        ld      c, a                    ; bits 0-7
+        ld      a, h
+        ld      h, l
+        ld      l, c                    ; now A:H:L = HL << 7 (A bits 16-23)
+        ld      b, a
+        ld      a, (sp_r)
+        and     0Fh
+        add     a, a
+        add     a, a
+        add     a, a
+        ld      e, a
+        ld      d, 0
+        add     hl, de
+        ld      a, b
+        adc     a, 0
+        ld      b, a
+        ld      de, (sp_L0)
+        add     hl, de
+        ld      a, (sp_L0+2)
+        adc     a, b
+        ld      (sp_rL), hl
+        ld      (sp_rL+2), a
+        ; the words of this row
+        ld      hl, (sp_ra)
+        ld      a, (sp_ra+2)
+        ld      (sp_wa), hl
+        ld      (sp_wa+2), a
+        xor     a
+        ld      (sp_j), a
+pd_word:
+        ; L = rowL + (j >> 1) * 128 + (j & 1) * 4
+        ld      a, (sp_j)
+        ld      e, 0
+        srl     a                       ; j >> 1, carry = j & 1
+        jr      nc, pd_j0
+        ld      e, 4
+pd_j0:
+        ld      h, a
+        ld      l, 0
+        srl     h
+        rr      l                       ; HL = (j >> 1) * 128
+        ld      d, 0
+        add     hl, de
+        ld      de, (sp_rL)
+        add     hl, de
+        ld      a, (sp_rL+2)
+        adc     a, 0
+        ld      (sp_L), hl
+        ld      (sp_L+2), a
+        ; bytes 3, 2, 1, 0 of the word: pixels left to right
+        ld      c, 3
+pd_byte:
+        push    bc
+        call    sp_fbyte                ; A = lane C's byte of word sp_wa
+        ld      (sp_lb), a
+        ; 15 -> 0 in each half
+        ld      b, a
+        and     0F0h
+        cp      0F0h
+        ld      a, b
+        jr      nz, pd_h
+        and     0Fh
+pd_h:
+        ld      b, a
+        and     0Fh
+        cp      0Fh
+        ld      a, b
+        jr      nz, pd_l
+        and     0F0h
+pd_l:
+        call    sp_put                  ; at sp_L, then sp_L + 1
+        pop     bc
+        dec     c
+        jp      p, pd_byte
+        ; end of the row? (byte 0's high nibble 15) or 64 words
+        ld      a, (sp_lb)
+        and     0F0h
+        cp      0F0h
+        jr      z, pd_rowd
+        ld      hl, sp_j
+        inc     (hl)
+        ld      a, (hl)
+        cp      64
+        jr      z, pd_rowd
+        ld      hl, (sp_wa)
+        ld      a, (sp_wa+2)
+        inc     hl
+        ld      b, a
+        ld      a, h
+        or      l
+        ld      a, b
+        jr      nz, pd_wi
+        inc     a
+pd_wi:
+        and     1
+        ld      (sp_wa), hl
+        ld      (sp_wa+2), a
+        jp      pd_word
+pd_rowd:
+        ld      hl, sp_r
+        inc     (hl)
+        call    sp_rownext
+        jp      nz, pd_row
+        ret
+
+; rows: sp_ra = the current row's first word address, sp_rr = rows left
+sp_rows0:
+        ld      hl, (sp_W)
+        ld      a, (sp_W+2)
+        ld      (sp_ra), hl
+        ld      (sp_ra+2), a
+        ld      a, (sp_h)
+        inc     a
+        ld      (sp_rr), a
+        ret
+sp_rownext:                             ; next row: NZ while there is one
+        ld      a, (sp_pitch)
+        ld      e, a
+        ld      d, 0
+        ld      hl, (sp_ra)
+        add     hl, de
+        ld      a, (sp_ra+2)
+        adc     a, 0
+        and     1
+        ld      (sp_ra), hl
+        ld      (sp_ra+2), a
+        ld      hl, sp_rr
+        dec     (hl)
+        ret
+
+; sp_wcount: A = words in the row at sp_ra (up to the end marker, at most 64)
+sp_wcount:
+        ld      hl, (sp_ra)
+        ld      a, (sp_ra+2)
+        ld      (sp_wa), hl
+        ld      (sp_wa+2), a
+        ld      b, 0
+wc_l:
+        inc     b
+        push    bc
+        ld      c, 0
+        call    sp_fbyte
+        pop     bc
+        and     0F0h
+        cp      0F0h
+        jr      z, wc_d
+        ld      a, b
+        cp      64
+        jr      z, wc_d
+        ld      hl, (sp_wa)
+        ld      a, (sp_wa+2)
+        inc     hl
+        ld      c, a
+        ld      a, h
+        or      l
+        ld      a, c
+        jr      nz, wc_i
+        inc     a
+wc_i:
+        and     1
+        ld      (sp_wa), hl
+        ld      (sp_wa+2), a
+        jr      wc_l
+wc_d:
+        ld      a, b
+        ret
+
+; sp_fbyte: A = lane C (0-3: its file) byte of word sp_wa (17 bits) - slot 1
+sp_fbyte:
+        ld      a, (sp_wa+2)
+        and     1
+        add     a, a
+        add     a, a
+        add     a, a                    ; bit 16 -> 8 pages
+        ld      b, a
+        ld      a, (sp_wa+1)
+        rlca
+        rlca
+        rlca
+        and     7
+        or      b                       ; address >> 13
+        ld      b, a
+        ld      a, c
+        add     a, a
+        add     a, a
+        add     a, a
+        add     a, a                    ; lane * 16 pages
+        add     a, b
+        add     a, SP_FILE0
+        NREGA   51h
+        ld      hl, (sp_wa)
+        ld      a, h
+        and     1Fh
+        or      20h
+        ld      h, a
+        ld      a, (hl)
+        ret
+
+; sp_put: A to output byte sp_L (24 bits), sp_L++ - slot 0
+sp_put:
+        push    af
+        ld      hl, (sp_L+1)            ; bits 8-23
+        ld      a, h
+        rlca
+        rlca
+        rlca
+        ld      b, a
+        ld      a, l                    ; page = L >> 13 = (bits 8-23) >> 5
+        rlca
+        rlca
+        rlca
+        and     7
+        ld      c, a
+        ld      a, h
+        add     a, a
+        add     a, a
+        add     a, a
+        or      c
+        add     a, SP_OUT
+        NREGA   50h
+        ld      a, (sp_L+1)
+        and     1Fh
+        ld      h, a
+        ld      a, (sp_L)
+        ld      l, a
+        pop     af
+        ld      (hl), a
+        ld      hl, (sp_L)
+        inc     hl
+        ld      (sp_L), hl
+        ld      a, h
+        or      l
+        ret     nz
+        ld      hl, sp_L+2
+        inc     (hl)
+        ret
+
+; CPU 0 reads (PG_SCN: its first 128K) - slot 7
+c8:
+        push    hl
+        push    bc
+        ld      c, a
+        ld      a, h
+        rlca
+        rlca
+        rlca
+        and     7
+        bit     0, c
+        jr      z, c8_l
+        add     a, 8
+c8_l:
+        add     a, PG_SCN
+        NREGA   57h
+        ld      a, h
+        or      0E0h
+        ld      h, a
+        ld      a, (hl)
+        pop     bc
+        pop     hl
+        ret
+c16:
+        push    af
+        call    c8
+        ld      b, a
+        pop     af
+        inc     hl
+        call    c8
+        ld      l, a
+        ld      h, b
+        ret
+c32:                                    ; A:HL = the low 17 bits of the long at A:HL
+        push    af
+        push    hl
+        inc     hl
+        inc     hl
+        call    c16
+        ld      (c32_lo), hl
+        pop     hl
+        pop     af
+        inc     hl
+        call    c8
+        and     1
+        ld      hl, (c32_lo)
+        ret
+
+c32_lo      DW  0
+sp_half     DB  0
+sp_pat      DW  0
+sp_npg      DB  0
+sp_wpg      DB  0
+sp_dfh      DB  0
+sp_i        DB  0
+sp_a        DS  3
+sp_prev     DW  0
+sp_n        DW  0
+sp_tt       DS  3
+sp_cnt      DW  0
+sp_t        DB  0
+sp_k        DB  0
+sp_ft       DS  3
+sp_F        DS  3
+sp_bank     DB  0
+sp_h        DB  0
+sp_pitch    DB  0
+sp_W        DS  3
+sp_nw       DB  0
+sp_tw       DB  0
+sp_th       DB  0
+sp_tn       DW  0
+sp_L0       DS  3
+sp_r        DB  0
+sp_rL       DS  3
+sp_ra       DS  3
+sp_rr       DB  0
+sp_wa       DS  3
+sp_j        DB  0
+sp_L        DS  3
+sp_lb       DB  0
+sp_map      DS  32
+sp_hdr      DB  "NRSPR", 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+fn_spr      DB  "NEXTRUN.SPR", 0
+s_sprg      DB  "SCENERY GRAPHICS", 0

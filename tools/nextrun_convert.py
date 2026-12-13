@@ -27,6 +27,11 @@ def main():
     pages, levels, rom0, rom1 = pack.all_pages(a.roms)
     pack.write_dat(pages, a.out)
     print(f"wrote {a.out} (data format {pack.DATA_FMT}, horizon blocks included)")
+    import sprites
+    spr = os.path.join(os.path.dirname(os.path.abspath(a.out)), "NEXTRUN.SPR")
+    with open(spr, "wb") as f:
+        f.write(sprites.spr_file(a.roms, rom0))
+    print(f"wrote {spr} (roadside scenery graphics)")
     if a.preview:
         import subprocess
         subprocess.run([sys.executable, os.path.join(HERE, "ref_preview.py"), a.roms, str(a.preview - 1)], check=True)

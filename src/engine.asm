@@ -176,6 +176,8 @@ steer_dir       DB 0
 sprite_dirty    DB 0
 gear            DB 0                    ; 0 low, 1 high
 steer_adj       DB 0                    ; -127..127, ramps while steering
+in_steer        DB 0                    ; CannonBall's digital wheel: 48h-B8h, centre 80h
+steer_old       DW 0                    ; OFerrari::steering_old
 wheel_cnt       DB 0
 wheel_pal       DB 0
 hair_cnt        DB 0
@@ -1009,6 +1011,8 @@ start_stage:
         ld      (width_old), hl
         call    neg_hl
         ld      (car_x), hl             ; start centred on road 1
+        ld      a, 80h                  ; the wheel centred
+        ld      (in_steer), a
         ld      hl, LSTATE_A
         ld      de, LSTATE_A+1
         ld      bc, 511
@@ -1734,29 +1738,11 @@ ph_l1:
         sbc     hl, de
         ld      (speed), hl
 ph_steer:
-        ; rate = 6 + speed / 16
-        ld      hl, (speed)
-        ld      b, 4
-ph_sr:
-        srl     h
-        rr      l
-        djnz    ph_sr
-        ld      de, 6
-        add     hl, de
-        ex      de, hl
-        ld      a, (controls)
-        ld      c, a
-        ld      hl, (car_x)
-        bit     2, c                    ; left: road moves right
-        jr      z, ph_nl
-        add     hl, de
-ph_nl:
-        bit     3, c
-        jr      z, ph_nr
-        or      a
-        sbc     hl, de
+        call    steer_x                 ; CannonBall's steering: car_x
+        jr      ph_st_d
 ph_nr:
         ld      (car_x), hl
+ph_st_d:
         call    keep_on_road            ; the car moves with its road as the width changes
         call    car_anim
         ; curve adjust (OFerrari::set_curve_adjust): the road's bend pulls the car
@@ -1987,7 +1973,8 @@ copy_game:
 ; ---------------------------------------------------------------------------
 ; Horizon block builder (run once by the converter): assembled for 6000h, carried in
 ; bank 0 at HZCV_STORE, copied in by hz_pass
-HZCV_STORE  EQU 0F400h
+HZCV_STORE  EQU 0C000h                  ; (its own .nex bank: pages HZCV_PG, HZCV_PG+1 in slots 6, 7)
+HZCV_PG     EQU 210
         ORG     6000h
 hzcv_lo:
         INCLUDE "horizon_cv.asm"
@@ -2007,6 +1994,7 @@ GAME_STORE  EQU 0E000h
 game_lo:
         INCLUDE "road.asm"
         INCLUDE "render.asm"
+        INCLUDE "steer.asm"
 game_hi:
         IF      game_hi > 5B00h
         .ERROR  game code too large for 4600h-5AFFh

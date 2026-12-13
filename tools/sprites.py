@@ -134,3 +134,59 @@ def car_pages(rom_path, rom0):
     info[0x2F0] = len(patterns)       # after the passenger offsets (0x180-0x23F)
     pat = b"".join(patterns).ljust(0x6000, b"\0")
     return [pat[:0x2000], pat[0x2000:0x4000], pat[0x4000:]], bytes(info), report
+
+
+# --- roadside scenery: NEXTRUN.SPR -------------------------------------------------
+SPR_FMT = 1
+SPR_OUT_PAGES = 26                  # pattern pages the converter has room for (64 patterns each)
+R_SEGTAB, R_MASTER, R_TYPES = 0xE528, 0x1A43C, 0x11ED2
+
+
+def scenery_types(rom0):
+    """Sprite types used by the 15 stages' scenery lists (as the converter walks them)."""
+    import romdata
+    used = set()
+    for i in range(15):
+        st = rom0.r32(R_SEGTAB + (romdata.STAGE_MAPPING_USA[romdata.STAGE_ORDER[i]] << 2))
+        a, prev, n = rom0.r32(st + 32), 0, 0
+        while n < 300:
+            pos = rom0.r16(a, signed=False)
+            if pos == 0xFFFF or pos < prev:
+                break
+            prev = pos
+            t = rom0.r32(R_MASTER + rom0.r8(a + 3) * 4)
+            for k in range(rom0.r16(t + 2, signed=False) // 8 + 1):
+                used.add(rom0.r8(t + 4 + k * 8 + 5))
+            a += 4
+            n += 1
+    return sorted(used)
+
+
+def spr_file(rom_path, rom0):
+    """NEXTRUN.SPR: 16-byte header, an index page, then 4-bit patterns. Index: type t,
+    frame k (1-4: the four smaller sizes) at t * 32 + (k - 1) * 8: first pattern (LE word),
+    tiles across, tiles down, width, height (rows drawn). Frames are decoded sprite ROM half
+    0 first (the converter has room for one half at a time), types in order."""
+    words = load_sprite_rom(rom_path)
+    idx = bytearray(0x2000)
+    pats = []
+    types = scenery_types(rom0)
+    for half in (0, 1):
+        for t in types:
+            fr = rom0.r32(R_TYPES + t * 4)
+            for k in range(1, 5):
+                fa = fr + k * 10
+                if (rom0.r8(fa + 7) >> 1) & 1 != half:
+                    continue
+                w, h, rows = decode_frame(rom0, words, fa)
+                tw, th, p = to_patterns(w, h, rows)
+                if len(pats) + len(p) > SPR_OUT_PAGES * 64:
+                    continue
+                struct.pack_into("<HBBBB", idx, t * 32 + (k - 1) * 8, len(pats), tw, th, w, h + 1)
+                pats += p
+    npg = (len(pats) + 63) // 64
+    hdr = bytearray(16)
+    hdr[0:5] = b"NRSPR"
+    hdr[5], hdr[6] = SPR_FMT, npg
+    body = b"".join(pats).ljust(npg * 0x2000, b"\0")
+    return bytes(hdr) + bytes(idx) + body

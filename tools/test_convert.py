@@ -43,3 +43,13 @@ else:
         print("first page", 40 + k, "diffs", len(d), "at", [hex(i) for i in d[:12]])
         print(" got", g[d[0]:d[0] + 16].hex() if d else "", "\n ref", r[d[0]:d[0] + 16].hex() if d else "")
 open("/tmp/next_dat.bin", "wb").write(got)
+# the roadside scenery graphics (NEXTRUN.SPR), next to the reference DAT
+import os
+sref = open(os.path.join(os.path.dirname(DAT), "NEXTRUN.SPR"), "rb").read()
+sgot = bytes(m.vfs.get("NEXTRUN.SPR", b""))
+print("NEXTRUN.SPR sizes", len(sgot), len(sref), "identical" if sgot == sref else "DIFFERENT")
+if sgot and sgot != sref:
+    d = [i for i in range(min(len(sgot), len(sref))) if sgot[i] != sref[i]]
+    print(" first diffs at", [hex(i) for i in d[:8]], "count", len(d))
+    print(" got", sgot[d[0]:d[0] + 16].hex(), "\n ref", sref[d[0]:d[0] + 16].hex())
+    open("/tmp/next_spr.bin", "wb").write(sgot)

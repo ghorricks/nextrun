@@ -13,6 +13,10 @@ PG_ROM0     EQU 72
 PG_ROAD     EQU 88
 PG_SPR      EQU 92
 PG_OUT      EQU 33
+SP_FILE0    EQU 40                      ; scenery graphics: a sprite ROM half's 4 files, 16 pages each
+SP_OUT      EQU 104                     ; their patterns (26 pages)
+SP_OUTN     EQU 26
+SP_IDX      EQU 130                     ; their index page
 PG_SCN      EQU 136                     ; CPU 0's first 128K again, for the scenery (16 pages)
 SCN_FIRST   EQU 7                       ; its pages 7-15 (E000h-1FFFFh) go to NEXTRUN.DAT
 SCN_PAGES   EQU 9
@@ -199,6 +203,12 @@ zp_find:
         ld      iy, zp_table3
         cp      3
         jr      z, zf_go
+        ld      iy, zp_table5           ; passes 5, 6: a sprite ROM half (scenery)
+        cp      5
+        jr      z, zf_go
+        ld      iy, zp_table6
+        cp      6
+        jr      z, zf_go
         ld      iy, zp_table4           ; pass 4: the sound ROMs
 zf_go:
         ld      a, 1
@@ -287,8 +297,8 @@ zs_hz:
         ld      (sk_left+2), a
         ld      a, (iy+7)
         cp      2
-        jr      nz, zs_h1
-        ld      a, 1                    ; mode 2: the whole 64K file
+        jr      c, zs_h1
+        sub     1                       ; mode 2: the whole 64K file, mode 3: 128K
         ld      (sk_left+2), a
         xor     a
         ld      b, a
@@ -517,6 +527,8 @@ zp_table1   EQU ZP_TABLE1
 zp_table2   EQU ZP_TABLE2
 zp_table3   EQU ZP_TABLE3
 zp_table4   EQU ZP_TABLE4
+zp_table5   EQU ZP_TABLE5
+zp_table6   EQU ZP_TABLE6
 
 zp_pass     DB 0
 zp_found    DB 0, 0
@@ -744,8 +756,8 @@ hz_pass:
         call    map_std
         ld      a, (zfh)
         call    f_close
-        NREG    56h, 0                  ; the builder: bank 0 -> 6000h
-        NREG    57h, 1
+        NREG    56h, HZCV_PG            ; the builder: its .nex bank -> 6000h
+        NREG    57h, HZCV_PG+1
         ld      hl, HZCV_STORE
         ld      de, hzcv_lo
         ld      bc, hzcv_hi - hzcv_lo

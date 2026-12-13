@@ -76,10 +76,15 @@ with open(os.path.join(SRC, "build.inc"), "w") as f:
     for name, (rom, off, crc) in romdata.PROGRAM_ROMS.items():   # CPU 0's first 128K again (scenery)
         if rom == "rom0" and off < 0x20000:
             f.write(f"            DB {crc_db(crc)}, PG_SCN, {off & 1}, 2, 2 ; {name} (whole file)\n")
-    # sound ROMs, 32K each (for the Pi)
-    for i, (name, crc) in enumerate(romdata.SOUND_ROMS):
+    for i, (name, crc) in enumerate(romdata.SOUND_ROMS):     # sound ROMs, 32K each (for the Pi)
         f.write(f"            DB {crc_db(crc)}, PG_SND+{i * 4}, 0, 1, 0 ; {name}\n")
     f.write("            DB 0,0,0,0\n")
+    for half in (0, 1):                                         # sprite ROM halves, whole files (scenery)
+        f.write(f"ZP_TABLE{5 + half}:\n")
+        for name, off, crc in sprites.SPRITE_ROMS:
+            if off >> 19 == half:
+                f.write(f"            DB {crc_db(crc)}, SP_FILE0+{(off & 3) * 16}, 0, 1, 3 ; {name}\n")
+        f.write("            DB 0,0,0,0\n")
     # horizon builder: stage ids, palette patches per stage, first block's file page index
     f.write("HZ_SID      DB " + ",".join(str(s) for s in romdata.STAGE_ORDER) + "\n")
     # each stage's entry in CPU 0's stage table (ROAD_SEG_TABLE + id * 4), for the scenery
@@ -120,10 +125,8 @@ if syms["data_end"] > syms["GAME_STORE"] or store + len(game) > 0x8000:
 engine[store:store + len(game)] = game
 # the horizon builder travels in bank 0 at HZCV_STORE; hz_pass copies it to 6000h
 hz = data[syms["hzcv_lo"] - base:syms["hzcv_hi"] - base]
-hstore = syms["HZCV_STORE"] - 0x8000
-if store + len(game) > hstore or hstore + len(hz) > 0x8000:
-    sys.exit("bank 0: horizon builder store overlaps the road code or runs past FFFFh")
-engine[hstore:hstore + len(hz)] = hz
+if len(hz) > 0x4000:
+    sys.exit("horizon builder larger than its 16K bank")
 engine = bytes(engine)
 open(os.path.join(BUILD, "engine.bin"), "wb").write(engine)
 open(os.path.join(BUILD, "build_id.txt"), "w").write(build_id + "\n")
@@ -131,6 +134,7 @@ open(os.path.join(BUILD, "build_id.txt"), "w").write(build_id + "\n")
 # engine-only .nex (no ROM data): releases/NextRun_<build>.nex, and version.txt for the updater
 import struct, zlib  # noqa: E402
 banks = {2: engine[:0x4000], 0: engine[0x4000:0x8000]}
+banks[syms["HZCV_PG"] // 2] = hz.ljust(0x4000, b"\0")   # the converter's horizon/scenery builder
 for k in range(NRS_BANKS):                       # the Pi's sound program (gzipped)
     banks[NRS_BANK0 + k] = nrs_gz[k * 0x4000:(k + 1) * 0x4000].ljust(0x4000, b"\0")
 hdr = bytearray(512)

@@ -544,6 +544,8 @@ sd_big:
         jr      z, sd_px
         ld      a, 255
 sd_px:
+        cp      8                       ; under 8 pixels: not shown (a marker would be bigger)
+        ret     c
         ld      bc, 0                   ; C = scale bits, B = half size
         ld      b, 8
         cp      24
