@@ -43,8 +43,8 @@ V_PAT       EQU 13                      ; pattern given (4-bit pattern number), 
 V_PSL       EQU 14                      ; sprite palette given (6-15)
 V_HS        EQU 15                      ; its first hardware sprite
 V_LEN       EQU 16
-PAT_A       EQU 56                      ; 4-bit patterns 56-91 and 92-127: the two halves
-PAT_HALF    EQU 36
+PAT_A       EQU 64                      ; 4-bit patterns 64-95 and 96-127: the two halves
+PAT_HALF    EQU 32                      ; (0-53: the car, 54-61: the passengers)
 NPAL        EQU 10                      ; sprite palettes 6-15
 
         ORG     SCN_ENTRY
@@ -69,6 +69,12 @@ scn_init:
         call    buf_empty
         pop     af
         NREGA   57h
+        NREG    1Ch, 2                  ; sprite clip window: x 0-319 (halved values: over
+        NREG    19h, 0                  ; border mode), y 16-239 (the picture, not the bands)
+        NREG    19h, 159
+        NREG    19h, 16
+        NREG    19h, 239
+        NREG    15h, 23h                ; sprites on, over the border, clipped there too
         xor     a
         ld      (scn_live), a
         ld      (spr_ok), a
@@ -654,12 +660,31 @@ sc_xm:
         add     hl, de
         ld      de, 160
         add     hl, de
-        ; top left = centre - size / 2
+        ; top left from the anchor (OLevelObjs::setup_sprite_routine): routine 3 from
+        ; the left (right when mirrored), routine 7 from the right (left when
+        ; mirrored), others from the centre
+        push    hl
+        call    sc_anchor               ; C: x anchor (0 centre, 1 left, 2 right), B: y (0 centre, 2 bottom)
+        pop     hl
+        ld      a, c
+        ld      (sd_ay), a
+        ld      a, b
+        ld      (sd_ayy), a
+        ld      a, (sd_ay)
+        or      a
+        jr      z, sc_axc
+        dec     a
+        jr      z, sc_axd               ; left: x as it is
+        ld      de, (sd_dw)             ; right: x - width
+        jr      sc_axs
+sc_axc:
         ld      de, (sd_dw)
         srl     d
         rr      e
+sc_axs:
         or      a
         sbc     hl, de
+sc_axd:
         ld      (iy+V_X), l
         ld      (iy+V_X+1), h
         ; on screen? x < 320, x + w > 0
@@ -677,8 +702,12 @@ sc_xm:
         ret     z
         ld      hl, (sd_y)
         ld      de, (sd_dh)
+        ld      a, (sd_ayy)
+        or      a
+        jr      nz, sc_ayb              ; bottom: y - height
         srl     d
         rr      e
+sc_ayb:
         or      a
         sbc     hl, de
         ld      (iy+V_Y), l
@@ -709,6 +738,40 @@ sc_xm:
         add     iy, de
         ld      hl, nvis
         inc     (hl)
+        ret
+
+; sc_anchor: anchors for object IX's routine: C = x (0 centre, 1 left, 2 right), B = y (0 centre, 2 bottom)
+sc_anchor:
+        ld      bc, 0
+        ld      a, (ix+O_FL)
+        ld      d, a
+        rrca
+        rrca
+        rrca
+        rrca
+        and     0Fh                     ; routine
+        cp      3
+        jr      nz, sa_7
+        ld      c, 1                    ; 3: left, mirrored right
+        bit     0, d
+        ret     z
+        ld      c, 2
+        ret
+sa_7:
+        cp      7
+        jr      nz, sa_b
+        ld      b, 2                    ; 7: bottom; right, mirrored left
+        ld      c, 2
+        bit     0, d
+        ret     z
+        ld      c, 1
+        ret
+sa_b:
+        cp      4                       ; 4, 5, 6, 8, 9: bottom, centre
+        ret     c
+        cp      10
+        ret     nc
+        ld      b, 2
         ret
 
 ; distance (z16 below) -> frame, scale: SIZE2 at z16 128 is its own size
@@ -1383,6 +1446,8 @@ sd_x0       DW  0
 sd_y        DW  0
 sd_dw       DW  0
 sd_dh       DW  0
+sd_ay       DB  0
+sd_ayy      DB  0
 nvis        DB  0
 so_i1       DB  0
 so_j        DB  0
