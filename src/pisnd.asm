@@ -132,6 +132,8 @@ pi_sel:
         jr      z, pi_ok
         ld      (ay_req), a
 pi_ok:
+        NREG    0A2h, 0D2h              ; the Pi's I2S audio into the mixer: stereo (bits 7:6),
+                                        ; data from the Pi (bit 4), bit 1 must be 1 (core 3.1.5+)
         ld      hl, s_pi_on
         call    message
         or      a
