@@ -12,15 +12,8 @@
 ; Layer 2: 320x256, buffers in 16K banks 9-13 and 14-18.
 ; ---------------------------------------------------------------------------
 
-NREG    MACRO   reg, val
-        DB      0EDh, 091h, reg, val
-        ENDM
-NREGA   MACRO   reg
-        DB      0EDh, 092h, reg
-        ENDM
-MULDE   MACRO
-        DB      0EDh, 030h
-        ENDM
+        INCLUDE "macros.inc"
+        INCLUDE "scn_shared.inc"
 
 L2_BANK_A   EQU 9
 L2_BANK_B   EQU 14
@@ -284,7 +277,9 @@ no_dma:
         call    load_car                ; car and passenger sprites from NEXTRUN.DAT
         ld      hl, cfg_load            ; settings from NEXTRUN.CFG
         call    b0_call
-        ld      hl, snd_init            ; arcade sound on the Pi, else NEXTRUN.AY's music
+        ld      hl, SCN_ENTRY           ; roadside scenery: CPU 0's tables, NEXTRUN.SPR
+        call    sc_call
+        ld      hl, snd_init            ; arcade sound on the Pi
         call    b0_call
         ld      hl, stats_new           ; score 0, time 75
         call    b0_call
@@ -334,6 +329,8 @@ main_loop:
         call    b0_call
         ld      hl, draw_hud
         call    b0_call
+        ld      hl, SCN_ENTRY+9         ; scenery sprites for this picture
+        call    sc_call
         call    request_flip
         jr      main_loop
 
@@ -357,7 +354,10 @@ isr_nf:
         push    ix
         ld      a, (spr_busy)
         or      a
-        call    z, put_sprites
+        jr      nz, isr_ns
+        call    scn_out                 ; the scenery: sprites 0-87
+        call    put_sprites             ; the car: 88-127
+isr_ns:
         call    ay_isr                  ; the 128's music (NEXTRUN.AY), 50 times a second
         pop     ix
         pop     hl
@@ -634,10 +634,31 @@ csl_set:
 ; put_sprites (interrupt): the car (3 steering frames, mirrored for left turns,
 ; palette 0-3 = wheel frame + brake lights) and the two passengers on top.
 ; Arcade placement: car bottom on line 221, centred on x + frame offset.
-put_sprites:
+; scn_out: the scenery's attribute buffer (scn_show, page SCN_BUFPG) to sprites 0-87
+scn_out:
+        ld      bc, 243Bh               ; slot 7 kept (interrupts are off: no nr_rd half done)
+        ld      a, 57h
+        out     (c), a
+        inc     b
+        in      a, (c)
+        push    af
+        NREG    57h, SCN_BUFPG
         ld      bc, 303Bh
         xor     a
-        out     (c), a                  ; sprite 0
+        out     (c), a
+        ld      hl, (scn_show)
+        ld      bc, SCN_HW*5/2*256+57h
+        otir
+        ld      b, SCN_HW*5/2
+        otir
+        pop     af
+        NREGA   57h
+        ret
+
+put_sprites:
+        ld      bc, 303Bh
+        ld      a, CAR_SPR
+        out     (c), a                  ; the car from sprite 88
         ld      (ps_n), a
         ; steering level and mirror (as OFerrari::setup_ferrari_sprite)
         ld      a, (steer_adj)
@@ -797,8 +818,8 @@ ps_pf:
         ld      d, a
 ps_hide:
         ld      a, d
-        cp      SCN_SPR
-        jr      nc, ps_scn
+        cp      40
+        ret     nc
         xor     a
         out     (c), a
         out     (c), a
@@ -807,15 +828,6 @@ ps_hide:
         out     (c), a
         inc     d
         jr      ps_hide
-
-ps_scn:                                 ; then the scenery from sprite 40 (the hidden 4-byte
-        ld      bc, 303Bh               ; sprites above don't end exactly there): the buffer
-        ld      a, SCN_SPR              ; the main loop handed over
-        out     (c), a
-        ld      hl, (scn_show)
-        ld      bc, SCN_N*5*256+57h
-        otir
-        ret
 
 ; passenger C (0 male, 1 female), offset table at IX
 ps_passenger:
@@ -1027,6 +1039,8 @@ start_stage:
         call    b0_call
         ld      hl, stats_stage         ; this stage's lap time from zero
         call    b0_call
+        ld      hl, SCN_ENTRY+3         ; its scenery list
+        call    sc_call
         ld      hl, stage_hud
         jp      b0_call
 
@@ -1213,6 +1227,17 @@ b0_call:
         ret
 b0_jp:
         jp      (hl)
+
+; sc_call: call HL in the scenery page (slot 6)
+sc_call:
+        ld      a, 56h
+        call    nr_rd
+        push    af
+        NREG    56h, SCN_PAGE
+        call    b0_jp
+        pop     af
+        NREGA   56h
+        ret
 
 ; draw_text: HL = string (0-terminated, ASCII 32..95), DE = x, rows 4..10 of the back screen
 draw_text:
@@ -1569,6 +1594,8 @@ up_rw:
         call    hz_tick                 ; horizon scroll
         ld      hl, stats_tick          ; time, score, lap
         call    b0_call
+        ld      hl, SCN_ENTRY+6         ; scenery: new objects, all move closer
+        call    sc_call
         ld      a, (tr_t)               ; stage change: colours and horizon
         or      a
         jr      z, $+8
@@ -2010,7 +2037,6 @@ game_hi:
         INCLUDE "stghud.asm"
         INCLUDE "stats.asm"
         INCLUDE "pisnd.asm"
-        INCLUDE "scenery.asm"
 data_end:
         IF      data_end > 0E000h
         .ERROR  bank 0 code and data run into the road code store

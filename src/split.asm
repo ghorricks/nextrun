@@ -323,6 +323,8 @@ next_level:
         call    b0_call
         ld      hl, stats_next          ; checkpoint sound, the new stage's lap time
         call    b0_call
+        ld      hl, SCN_ENTRY+3         ; its scenery list
+        call    sc_call
         ld      hl, stage_hud
         jp      b0_call
 

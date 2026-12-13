@@ -21,7 +21,6 @@ stats_new:
         ; fall into stats_stage
 ; stats_stage: a stage starts: its lap time from zero
 stats_stage:
-        call    scn_stage               ; this stage's scenery list
         xor     a
         ld      (st_lm), a
         ld      (st_ls), a
@@ -35,7 +34,6 @@ stats_stage:
 ; stats_tick: one arcade tick (30 a second)
 stats_tick:
         call    pi_tick                 ; Pi sound: music requests, engine note
-        call    scn_tick                ; roadside scenery
         ; time: one second every 30 ticks, down to 0
         ld      hl, st_tsub
         inc     (hl)
@@ -277,7 +275,6 @@ fps_txt DB      "00 FPS", 0
 
 ; draw_hud: speed (bottom left), gear (bottom middle), FPS bookkeeping (bank 0)
 draw_hud:
-        call    scn_draw                ; roadside scenery: positions for the ISR
         call    hud_top                 ; time, score, lap (top band)
         ; frames per second, measured over each second of vblanks
         ld      a, (fps_mark)

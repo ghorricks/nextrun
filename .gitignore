@@ -7,3 +7,6 @@ preview/
 __pycache__/
 nrsound.arm
 pi/nrsound
+src/engine_syms.inc
+*.SPR
+*.spr

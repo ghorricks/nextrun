@@ -1903,16 +1903,16 @@ sp_put:
 c8:
         push    hl
         push    bc
+        add     a, a
+        add     a, a
+        add     a, a                    ; bits 16-17 x 8 pages
         ld      c, a
         ld      a, h
         rlca
         rlca
         rlca
         and     7
-        bit     0, c
-        jr      z, c8_l
-        add     a, 8
-c8_l:
+        add     a, c
         add     a, PG_SCN
         NREGA   57h
         ld      a, h
@@ -1932,7 +1932,7 @@ c16:
         ld      l, a
         ld      h, b
         ret
-c32:                                    ; A:HL = the low 17 bits of the long at A:HL
+c32:                                    ; A:HL = the low 18 bits of the long at A:HL
         push    af
         push    hl
         inc     hl
@@ -1943,7 +1943,7 @@ c32:                                    ; A:HL = the low 17 bits of the long at 
         pop     af
         inc     hl
         call    c8
-        and     1
+        and     3
         ld      hl, (c32_lo)
         ret
 

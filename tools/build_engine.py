@@ -74,8 +74,8 @@ with open(os.path.join(SRC, "build.inc"), "w") as f:
             f.write(f"            DB {crc_db(crc)}, PG_HZMAP, {off & 1}, 2, 1 ; {name} (30000h-3BFFFh)\n")
     f.write("            DB 0,0,0,0\nZP_TABLE4:\n")
     for name, (rom, off, crc) in romdata.PROGRAM_ROMS.items():   # CPU 0's first 128K again (scenery)
-        if rom == "rom0" and off < 0x20000:
-            f.write(f"            DB {crc_db(crc)}, PG_SCN, {off & 1}, 2, 2 ; {name} (whole file)\n")
+        if rom == "rom0":                                       # (both halves: 0-3FFFFh)
+            f.write(f"            DB {crc_db(crc)}, PG_SCN+{off // 0x2000}, {off & 1}, 2, 2 ; {name} (whole file)\n")
     for i, (name, crc) in enumerate(romdata.SOUND_ROMS):     # sound ROMs, 32K each (for the Pi)
         f.write(f"            DB {crc_db(crc)}, PG_SND+{i * 4}, 0, 1, 0 ; {name}\n")
     f.write("            DB 0,0,0,0\n")
@@ -123,6 +123,25 @@ store = syms["GAME_STORE"] - 0x8000
 if syms["data_end"] > syms["GAME_STORE"] or store + len(game) > 0x8000:
     sys.exit("bank 0: road code store overlaps the data or runs past FFFFh")
 engine[store:store + len(game)] = game
+# the scenery page (src/scnpage.asm, its own 8K page): assembled on its own at C000h,
+# with the engine's symbols (less the names it defines itself)
+own = set()
+for f in ("scnpage.asm", "scn_shared.inc", "macros.inc"):
+    for line in open(os.path.join(SRC, f)):
+        m = re.match(r"([A-Za-z_][A-Za-z0-9_]*)\s*(:|\s+EQU\b|\s+DB\b|\s+DW\b|\s+DS\b|\s+MACRO\b)", line)
+        if m:
+            own.add(m.group(1))
+with open(os.path.join(SRC, "engine_syms.inc"), "w") as f:
+    for name, v in syms.items():
+        if name not in own:
+            f.write(f"{name} EQU {v:05X}h\n")
+scn_bin, scn_sym = os.path.join(BUILD, "scnpage.bin"), os.path.join(BUILD, "scnpage.sym")
+r = subprocess.run(["pasmo", "--bin", "scnpage.asm", scn_bin, scn_sym], cwd=SRC, capture_output=True, text=True)
+if r.returncode:
+    sys.exit("scnpage: " + r.stdout + r.stderr)
+scn = open(scn_bin, "rb").read()
+if len(scn) > 0x2000:
+    sys.exit(f"scenery page {len(scn)} bytes (8K)")
 # the horizon builder travels in bank 0 at HZCV_STORE; hz_pass copies it to 6000h
 hz = data[syms["hzcv_lo"] - base:syms["hzcv_hi"] - base]
 if len(hz) > 0x4000:
@@ -134,7 +153,8 @@ open(os.path.join(BUILD, "build_id.txt"), "w").write(build_id + "\n")
 # engine-only .nex (no ROM data): releases/NextRun_<build>.nex, and version.txt for the updater
 import struct, zlib  # noqa: E402
 banks = {2: engine[:0x4000], 0: engine[0x4000:0x8000]}
-banks[syms["HZCV_PG"] // 2] = hz.ljust(0x4000, b"\0")   # the converter's horizon/scenery builder
+banks[syms["HZCV_PG"] // 2] = hz.ljust(0x4000, b"\0")
+banks[syms["SCN_PAGE"] // 2] = scn.ljust(0x4000, b"\0")           # the scenery page   # the converter's horizon/scenery builder
 for k in range(NRS_BANKS):                       # the Pi's sound program (gzipped)
     banks[NRS_BANK0 + k] = nrs_gz[k * 0x4000:(k + 1) * 0x4000].ljust(0x4000, b"\0")
 hdr = bytearray(512)

@@ -24,7 +24,6 @@ NRS_PAGES   EQU (NRS_LEN + 1FFFh) / 2000h
 
 ; snd_init: Pi sound if there is a Pi, else NEXTRUN.AY's music as before
 snd_init:
-        call    scn_init                ; (start-up: the scenery tables too)
         jp      pi_init                 ; (no Pi: no music; NEXTRUN.AY isn't used any more)
 
 ; ---------------------------------------------------------------------------

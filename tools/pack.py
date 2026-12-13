@@ -10,7 +10,7 @@ import struct
 import romdata
 
 PAGE = 0x2000
-DATA_FMT = 11                         # NEXTRUN.DAT format; the engine refuses other versions
+DATA_FMT = 12                         # NEXTRUN.DAT format; the engine refuses other versions
 DATA_FIRST, DATA_LAST = 40, 97
 CAR_PAGE0, CAR_INFO_PAGE = 91, 94
 HEIGHT_PAGE, COLOUR_PAGE, RUNS_PAGE, STAGE_PAGE0 = 40, 42, 44, 46
@@ -165,7 +165,7 @@ def horizon_pages(rom_path, rom0):
     # directory 62h: their file page index and count
     global SND_FIRST_PAGE
     SND_FIRST_PAGE = DATA_FIRST + idx
-    scn = bytes(rom0.b[0xE000:0x20000])
+    scn = bytes(rom0.b[0xE000:0x3E000])          # (the scenery patterns reach 3D7A4h)
     d[0x62], d[0x63] = idx, len(scn) // PAGE
     for k in range(0, len(scn), PAGE):
         out.append(scn[k:k + PAGE])

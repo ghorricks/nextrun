@@ -1,0 +1,1421 @@
+; ---------------------------------------------------------------------------
+; Next-Run: roadside scenery (its own code page, SCN_PAGE in slot 6 via sc_call).
+;
+; As CannonBall's OSprites::sprite_control / OLevelObjs::setup_sprite and
+; set_spr_zoom_priority: each stage's scenery list (CPU 0's ROM, from the
+; player's own ROM set via NEXTRUN.DAT) says at which road position which
+; pattern of objects starts; objects come in at z 1.0 and move towards the
+; camera by speed * z / 64 a tick, until z reaches 200h.
+;
+; Graphics: NEXTRUN.SPR (made by the converter from the player's sprite ROMs):
+; the four smaller frames of each object, as 4-bit 16x16 patterns. Each frame
+; drawn, the visible objects pick a frame and a hardware scale (x1, x2, x4) for
+; their size, get sprites (0-87; nearer ones higher, so on top), pattern room in
+; the half of pattern memory not on show, and one of 10 sprite palettes (6-15).
+; The ISR shows the new sprites with the new picture.
+; ---------------------------------------------------------------------------
+        INCLUDE "macros.inc"
+        INCLUDE "scn_shared.inc"
+        INCLUDE "engine_syms.inc"
+
+R_SEGTAB    EQU 0E528h                  ; CPU 0: stage table (ROAD_SEG_TABLE)
+R_MASTER    EQU 0A43Ch                  ; 1A43Ch: scenery pattern table (SPRITE_MASTER_TABLE)
+R_SPAL      EQU 4ED8h                   ; 14ED8h: sprite palettes, 32 bytes each
+SCN_OBJ     EQU 42                      ; scenery objects at once (the arcade has 79)
+O_Z         EQU 0                       ; object: z (4 bytes, 16.16), z16 0 = free
+O_XW        EQU 4                       ; x world (word)
+O_YW        EQU 6                       ; y world (word)
+O_TYPE      EQU 8                       ; sprite type
+O_PAL       EQU 9                       ; arcade sprite palette
+O_FL        EQU 10                      ; ROM flags: bit 0 h-flip, 1 shadow, 7:4 routine
+O_WIDE      EQU 11                      ; road wider than 118h when it started
+O_LEN       EQU 12
+V_Z         EQU 0                       ; visible object: z16 (word)
+V_X         EQU 2                       ; top left on screen (words)
+V_Y         EQU 4
+V_FIRST     EQU 6                       ; its frame's first pattern in NEXTRUN.SPR (word)
+V_TW        EQU 8                       ; tiles across, down
+V_TH        EQU 9
+V_S         EQU 10                      ; scale: 0 x1, 1 x2, 2 x4
+V_PAL       EQU 11                      ; arcade palette
+V_FL        EQU 12                      ; flags (bit 0: mirrored)
+V_PAT       EQU 13                      ; pattern given (4-bit pattern number), 0 = none
+V_PSL       EQU 14                      ; sprite palette given (6-15)
+V_HS        EQU 15                      ; its first hardware sprite
+V_LEN       EQU 16
+PAT_A       EQU 56                      ; 4-bit patterns 56-91 and 92-127: the two halves
+PAT_HALF    EQU 36
+NPAL        EQU 10                      ; sprite palettes 6-15
+
+        ORG     SCN_ENTRY
+        jp      scn_init
+        jp      scn_stage
+        jp      scn_tick
+        jp      scn_draw
+
+; ---------------------------------------------------------------------------
+; scn_init: at start-up: CPU 0's tables, NEXTRUN.SPR, empty buffers
+scn_init:
+        ld      hl, 0E000h
+        ld      (scn_show), hl
+        ld      (scn_next), hl
+        ld      a, 57h
+        call    nr_rd
+        push    af
+        NREG    57h, SCN_BUFPG
+        ld      hl, 0E000h
+        call    buf_empty
+        ld      hl, 0E200h
+        call    buf_empty
+        pop     af
+        NREGA   57h
+        xor     a
+        ld      (scn_live), a
+        ld      (spr_ok), a
+        ld      (sc_half), a
+        call    scn_clear
+        ld      hl, pal_id
+        ld      b, NPAL
+si_pc:
+        ld      (hl), 0FFh
+        inc     hl
+        djnz    si_pc
+        ld      a, (scn_n)
+        or      a
+        ret     z
+        ld      b, a
+        ld      a, (scn_fidx)
+        ld      c, SCN_PG
+        call    load_pages
+        ; NEXTRUN.SPR: header, index page, pattern pages
+        ld      ix, fn_spr
+        call    f_open_r
+        ret     c
+        ld      (fh), a
+        ld      ix, sp_hdr
+        ld      bc, 16
+        rst     8
+        DB      F_READ
+        jr      c, si_close
+        ld      hl, sp_hdr
+        ld      de, s_nrspr
+        ld      b, 6
+si_m:
+        ld      a, (de)
+        cp      (hl)
+        jr      nz, si_close
+        inc     hl
+        inc     de
+        djnz    si_m
+        ld      a, SPR_IDX_PG
+        call    si_page
+        jr      c, si_close
+        ld      a, (sp_hdr+6)
+        or      a
+        jr      z, si_close
+        cp      27
+        jr      nc, si_close
+        ld      b, a
+        ld      c, SPR_PAT_PG
+si_pp:
+        push    bc
+        ld      a, c
+        call    si_page
+        pop     bc
+        jr      c, si_close
+        inc     c
+        djnz    si_pp
+        ld      a, 1
+        ld      (spr_ok), a
+si_close:
+        ld      a, (fh)
+        call    f_close
+        NREG    50h, 0FFh
+        ret
+si_page:                                ; 8K from the file into page A (slot 7)
+        NREGA   57h
+        ld      a, (fh)
+        ld      ix, 0E000h
+        ld      bc, 2000h
+        rst     8
+        DB      F_READ
+        ret     c
+        ld      a, b
+        cp      20h
+        ret     z
+        scf
+        ret
+
+; buf_empty: SCN_HW hidden sprites at HL (00 00 00 40 00: hidden, but still 5 bytes
+; long - with attribute 3 = 0 the hardware takes the next byte as the next sprite's)
+buf_empty:
+        ld      b, SCN_HW
+be_l:
+        xor     a
+        ld      (hl), a
+        inc     hl
+        ld      (hl), a
+        inc     hl
+        ld      (hl), a
+        inc     hl
+        ld      (hl), 40h
+        inc     hl
+        ld      (hl), a
+        inc     hl
+        djnz    be_l
+        ret
+
+; scn_clear: no objects
+scn_clear:
+        ld      hl, scn_tab
+        ld      de, scn_tab+1
+        ld      bc, SCN_OBJ*O_LEN-1
+        ld      (hl), 0
+        ldir
+        xor     a
+        ld      (scn_total), a
+        ret
+
+; ---------------------------------------------------------------------------
+; scn_stage: a stage starts: its scenery list from the stage table
+scn_stage:
+        call    scn_clear
+        ld      a, (scn_n)
+        or      a
+        ret     z
+        call    rom_open
+        ld      a, (stage)
+        ld      e, a
+        ld      d, 0
+        ld      hl, SCN_SID
+        add     hl, de
+        ld      l, (hl)                 ; stage id * 4
+        ld      h, 0
+        add     hl, hl
+        add     hl, hl
+        ld      de, R_SEGTAB
+        add     hl, de
+        xor     a
+        call    rd32                    ; A:HL = the stage's entry
+        ld      de, 32
+        add     hl, de
+        adc     a, 0
+        call    rd32                    ; its scenery list
+        ld      (scn_ptr), hl
+        ld      (scn_ptr+2), a
+        ld      a, 1
+        ld      (scn_live), a
+        jp      rom_close
+
+; ---------------------------------------------------------------------------
+; scn_tick: one game tick: new objects from the list, everything moves closer
+scn_tick:
+        ld      a, (scn_live)
+        or      a
+        ret     z
+        call    rom_open
+        call    sc_control
+        call    rom_close
+        ; move: z += speed * z16 * 400h (speed = pos_fine change this tick, max 15)
+        ld      hl, (pos_fine_diff)
+        ld      a, h
+        or      a
+        jr      nz, st_15
+        ld      a, l
+        cp      16
+        jr      c, st_s
+st_15:
+        ld      a, 15
+st_s:
+        ld      (sc_spd), a
+        ld      ix, scn_tab
+        ld      b, SCN_OBJ
+st_l:
+        push    bc
+        ld      a, (ix+O_Z+2)
+        or      (ix+O_Z+3)
+        jr      z, st_n                 ; free
+        ; d = speed * z16 (z16 < 200h, speed < 16: fits 13 bits), z += d << 10
+        ld      e, (ix+O_Z+2)
+        ld      d, (ix+O_Z+3)
+        ld      a, (sc_spd)
+        ld      hl, 0
+        or      a
+        jr      z, st_m0
+st_m:
+        add     hl, de
+        dec     a
+        jr      nz, st_m
+st_m0:
+        add     hl, hl
+        add     hl, hl                  ; << 2: bits 8.. of (d << 10) as H:L for z+1, z+2
+        ld      a, (ix+O_Z+1)
+        add     a, l
+        ld      (ix+O_Z+1), a
+        ld      a, (ix+O_Z+2)
+        adc     a, h
+        ld      (ix+O_Z+2), a
+        ld      a, (ix+O_Z+3)
+        adc     a, 0
+        ld      (ix+O_Z+3), a
+        ; gone past the camera (z16 >= 200h): free it
+        cp      2
+        jr      c, st_n
+        xor     a
+        ld      (ix+O_Z+2), a
+        ld      (ix+O_Z+3), a
+st_n:
+        ld      de, O_LEN
+        add     ix, de
+        pop     bc
+        djnz    st_l
+        ret
+
+; sc_control: OSprites::sprite_control
+sc_control:
+        ld      hl, (scn_ptr)
+        ld      a, (scn_ptr+2)
+        call    rd16                    ; position of the next scenery point
+        ld      de, (road_pos+2)
+        ex      de, hl                  ; HL = road position, DE = point
+        or      a
+        sbc     hl, de
+        jr      c, sc_seg               ; not reached yet
+        ; a new segment: count, pattern
+        ld      (seg_pos), de
+        ld      hl, (scn_ptr)
+        ld      a, (scn_ptr+2)
+        inc     hl
+        inc     hl
+        call    rd8
+        ld      (scn_total), a
+        ld      hl, (scn_ptr)
+        ld      a, (scn_ptr+2)
+        ld      de, 3
+        add     hl, de
+        adc     a, 0
+        call    rd8
+        push    af                      ; pattern index
+        ld      hl, (scn_ptr)
+        ld      a, (scn_ptr+2)
+        ld      de, 4
+        add     hl, de
+        adc     a, 0
+        ld      (scn_ptr), hl
+        ld      (scn_ptr+2), a
+        pop     af
+        ld      l, a
+        ld      h, 0
+        add     hl, hl
+        add     hl, hl
+        ld      de, R_MASTER
+        add     hl, de
+        ld      a, 1
+        adc     a, 0                    ; (1A43Ch: bit 16 set)
+        call    rd32                    ; A:HL = the pattern
+        push    af
+        push    hl
+        call    rd16
+        ld      (seg_freq), hl
+        pop     hl
+        pop     af
+        inc     hl
+        inc     hl
+        push    af
+        push    hl
+        call    rd16
+        ld      (seg_off2), hl
+        pop     hl
+        pop     af
+        inc     hl
+        inc     hl
+        ld      (seg_addr), hl
+        ld      (seg_addr+2), a
+        ld      hl, 0
+        ld      (seg_off1), hl
+sc_seg:
+        ld      a, (scn_total)
+        or      a
+        ret     z
+        ld      hl, (road_pos+2)
+        ld      de, (seg_pos)
+        or      a
+        sbc     hl, de
+        ret     c                       ; segment ahead of us
+        ld      de, 0400h               ; first object: z 1.0400
+        call    sc_one
+        ld      a, (scn_total)
+        or      a
+        jr      z, sc_next
+        ld      de, 0                   ; second one: z 1.0000 (a little further)
+        call    sc_one
+sc_next:
+        ld      hl, (seg_pos)
+        inc     hl
+        ld      (seg_pos), hl
+        ret
+
+; sc_one: the frequency bit decides whether an object starts (z fraction DE)
+sc_one:
+        ld      hl, (seg_freq)
+        add     hl, hl                  ; rotate left, top bit into bit 0
+        jr      nc, so_nc
+        inc     hl
+        ld      (seg_freq), hl
+        ld      hl, scn_total
+        dec     (hl)
+        ld      hl, (seg_off1)
+        ld      bc, -8
+        add     hl, bc
+        bit     7, h
+        jr      z, so_off
+        ld      hl, (seg_off2)          ; past the start: back to the last entry
+so_off:
+        ld      (seg_off1), hl
+        jp      sc_setup
+so_nc:
+        ld      (seg_freq), hl
+        ret
+
+; sc_setup: OLevelObjs::setup_sprite from the entry at seg_addr + seg_off1, z 1.DE
+sc_setup:
+        ld      ix, scn_tab
+        ld      b, SCN_OBJ
+ss_f:
+        ld      a, (ix+O_Z+2)
+        or      (ix+O_Z+3)
+        jr      z, ss_got
+        push    de
+        ld      de, O_LEN
+        add     ix, de
+        pop     de
+        djnz    ss_f
+        ret                             ; all in use
+ss_got:
+        ld      (ix+O_Z+0), e
+        ld      (ix+O_Z+1), d
+        ld      (ix+O_Z+2), 1
+        ld      (ix+O_Z+3), 0
+        ld      hl, (seg_addr)
+        ld      a, (seg_addr+2)
+        ld      de, (seg_off1)
+        add     hl, de
+        adc     a, 0
+        ld      (ss_e), hl
+        ld      (ss_e+2), a
+        call    rd8                     ; +0 flags
+        ld      (ix+O_FL), a
+        call    ss_next
+        call    rd8                     ; +1 x (signed byte) << 4
+        ld      l, a
+        rla
+        sbc     a, a
+        ld      h, a
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        ld      (ix+O_XW), l
+        ld      (ix+O_XW+1), h
+        call    ss_next
+        call    rd16                    ; +2 y << 7
+        ld      b, 7
+ss_y7:
+        add     hl, hl
+        djnz    ss_y7
+        ld      (ix+O_YW), l
+        ld      (ix+O_YW+1), h
+        call    ss_next
+        call    ss_next
+        call    ss_next
+        call    rd8                     ; +5 type
+        ld      (ix+O_TYPE), a
+        call    ss_next
+        call    ss_next
+        call    rd8                     ; +7 palette
+        ld      (ix+O_PAL), a
+        ld      hl, (road_width+2)      ; wide road when it started (> 118h)
+        ld      de, 119h
+        or      a
+        sbc     hl, de
+        ld      a, 0
+        jr      c, ss_w
+        inc     a
+ss_w:
+        ld      (ix+O_WIDE), a
+        ret
+ss_next:
+        ld      hl, (ss_e)
+        ld      a, (ss_e+2)
+        inc     hl
+        ld      (ss_e), hl
+        ret                             ; (A:HL = the next byte's address)
+
+; ---------------------------------------------------------------------------
+
+; ---------------------------------------------------------------------------
+; scn_draw: once a frame, after the road: the visible objects as sprites
+scn_draw:
+        ld      a, (scn_live)
+        or      a
+        ret     z
+        ld      a, (spr_ok)
+        or      a
+        ret     z
+        ld      a, 57h
+        call    nr_rd
+        ld      (sd_s7), a
+        ld      hl, fr_cnt
+        inc     (hl)
+        ld      hl, (scn_show)          ; the buffer not on show
+        ld      a, h
+        xor     02h                     ; E000h <-> E200h
+        ld      h, a
+        ld      (sd_buf), hl
+        ld      a, (sc_half)
+        or      a
+        ld      a, PAT_A
+        jr      z, sd_h0
+        ld      a, PAT_A+PAT_HALF
+sd_h0:
+        ld      (pp_base), a
+        ld      (pp), a
+        call    sd_collect
+        call    sd_sort
+        call    sd_assign
+        call    sd_write
+        call    sd_upload
+        ld      hl, (sd_buf)
+        ld      (scn_next), hl          ; shown with this picture (ISR, at the flip)
+        ld      a, (sc_half)
+        xor     1
+        ld      (sc_half), a
+        ld      a, (sd_s7)
+        NREGA   57h
+        ret
+
+; sd_collect: vis[] = the objects on screen, with frame, scale and top left
+sd_collect:
+        xor     a
+        ld      (nvis), a
+        ld      ix, scn_tab
+        ld      iy, vis
+        ld      b, SCN_OBJ
+sc_l:
+        push    bc
+        call    sc_one_v
+        ld      de, O_LEN
+        add     ix, de
+        pop     bc
+        djnz    sc_l
+        ret
+
+sc_one_v:
+        ld      l, (ix+O_Z+2)
+        ld      h, (ix+O_Z+3)
+        ld      a, h
+        cp      2
+        ret     nc
+        ld      (sd_z16), hl
+        ; frame and scale for the distance: size = SIZE2 * z16 / 128
+        ld      de, 12
+        or      a
+        sbc     hl, de
+        ret     c                       ; too far to see
+        ld      hl, sv_tab
+sv_l:
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        inc     hl
+        push    hl
+        ld      hl, (sd_z16)
+        or      a
+        sbc     hl, de
+        pop     hl
+        jr      c, sv_got
+        inc     hl
+        inc     hl
+        jr      sv_l
+sv_got:
+        ld      a, (hl)                 ; frame 1-4
+        inc     hl
+        ld      c, (hl)                 ; scale
+        ld      (iy+V_S), c
+        ; the frame's index entry: type * 32 + (k - 1) * 8
+        dec     a
+        add     a, a
+        add     a, a
+        add     a, a
+        ld      e, a
+        ld      l, (ix+O_TYPE)
+        ld      h, 0
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        ld      d, 0E0h
+        add     hl, de
+        NREG    57h, SPR_IDX_PG
+        ld      a, (hl)
+        ld      (iy+V_FIRST), a
+        inc     hl
+        ld      a, (hl)
+        ld      (iy+V_FIRST+1), a
+        inc     hl
+        ld      a, (hl)
+        or      a
+        ret     z                       ; not converted
+        ld      (iy+V_TW), a
+        inc     hl
+        ld      a, (hl)
+        ld      (iy+V_TH), a
+        inc     hl
+        ld      e, (hl)                 ; width
+        inc     hl
+        ld      a, (hl)                 ; rows
+        ld      d, 0
+        ld      l, a
+        ld      h, d
+        ld      b, (iy+V_S)
+        inc     b
+        jr      sc_s1
+sc_s:
+        sla     e
+        rl      d
+        add     hl, hl
+sc_s1:
+        djnz    sc_s
+        ld      (sd_dw), de             ; size on screen
+        ld      (sd_dh), hl
+        ; centre: y = 223 - (road_y[z16] >> 4) (- (yw * z16) >> 16), +16 (first picture row)
+        ld      hl, (sd_z16)
+        add     hl, hl
+        ld      de, ROAD_Y
+        add     hl, de
+        ld      a, (hl)
+        inc     hl
+        ld      h, (hl)
+        ld      l, a
+        sra     h
+        rr      l
+        sra     h
+        rr      l
+        sra     h
+        rr      l
+        sra     h
+        rr      l
+        ex      de, hl
+        ld      hl, 223+16
+        or      a
+        sbc     hl, de
+        ld      (sd_y), hl
+        ld      e, (ix+O_YW)
+        ld      d, (ix+O_YW+1)
+        ld      a, d
+        or      e
+        jr      z, sc_x
+        ld      bc, (sd_z16)
+        call    smul16                  ; DE:HL = yw * z16
+        ld      hl, (sd_y)
+        or      a
+        sbc     hl, de
+        ld      (sd_y), hl
+sc_x:
+        ; x = road0_h[z16] + (xw1 * z16) >> 9, xw1 = xw (+ road width * 2 outside, unless wide)
+        ld      hl, (sd_z16)
+        ld      (rsel), hl
+        xor     a
+        ld      (hs_inv), a
+        ld      de, (co0)
+        call    hscroll
+        ld      (sd_x0), hl
+        ld      e, (ix+O_XW)
+        ld      d, (ix+O_XW+1)
+        bit     7, d
+        jr      nz, sc_xm
+        ld      a, (ix+O_WIDE)
+        or      a
+        jr      nz, sc_xm
+        ld      hl, (road_width+2)
+        add     hl, hl
+        add     hl, de
+        ex      de, hl
+sc_xm:
+        ld      bc, (sd_z16)
+        call    smul16
+        ld      l, h
+        ld      h, e
+        sra     d
+        rr      h
+        rr      l
+        ld      de, (sd_x0)
+        add     hl, de
+        ld      de, 160
+        add     hl, de
+        ; top left = centre - size / 2
+        ld      de, (sd_dw)
+        srl     d
+        rr      e
+        or      a
+        sbc     hl, de
+        ld      (iy+V_X), l
+        ld      (iy+V_X+1), h
+        ; on screen? x < 320, x + w > 0
+        push    hl
+        ld      de, 320
+        call    cmps
+        pop     hl
+        ret     nc
+        ld      de, (sd_dw)
+        add     hl, de
+        bit     7, h
+        ret     nz
+        ld      a, h
+        or      l
+        ret     z
+        ld      hl, (sd_y)
+        ld      de, (sd_dh)
+        srl     d
+        rr      e
+        or      a
+        sbc     hl, de
+        ld      (iy+V_Y), l
+        ld      (iy+V_Y+1), h
+        push    hl
+        ld      de, 256
+        call    cmps
+        pop     hl
+        ret     nc
+        ld      de, (sd_dh)
+        add     hl, de
+        bit     7, h
+        ret     nz
+        ld      a, h
+        or      l
+        ret     z
+        ; keep it
+        ld      hl, (sd_z16)
+        ld      (iy+V_Z), l
+        ld      (iy+V_Z+1), h
+        ld      a, (ix+O_PAL)
+        ld      (iy+V_PAL), a
+        ld      a, (ix+O_FL)
+        and     1
+        ld      (iy+V_FL), a
+        ld      (iy+V_PAT), 0
+        ld      de, V_LEN
+        add     iy, de
+        ld      hl, nvis
+        inc     (hl)
+        ret
+
+; distance (z16 below) -> frame, scale: SIZE2 at z16 128 is its own size
+sv_tab      DW  24
+            DB  4, 0
+            DW  48
+            DB  3, 0
+            DW  96
+            DB  2, 0
+            DW  192
+            DB  1, 0
+            DW  384
+            DB  1, 1
+            DW  512
+            DB  1, 2
+
+; sd_sort: order[] = vis indices, furthest first
+sd_sort:
+        ld      a, (nvis)
+        or      a
+        ret     z
+        ld      b, a
+        ld      hl, order
+        xor     a
+so_i:
+        ld      (hl), a
+        inc     hl
+        inc     a
+        djnz    so_i
+        ld      a, 1
+        ld      (so_i1), a
+so_out:
+        ld      a, (so_i1)
+        ld      hl, nvis
+        cp      (hl)
+        ret     nc
+        ld      (so_j), a
+so_in:
+        ; while j > 0 and z(order[j-1]) > z(order[j]): swap
+        ld      a, (so_j)
+        or      a
+        jr      z, so_next
+        ld      e, a
+        ld      d, 0
+        ld      hl, order-1
+        add     hl, de                  ; &order[j-1]
+        push    hl
+        ld      a, (hl)
+        call    vis_at                  ; HL = &vis[a]
+        ld      c, (hl)
+        inc     hl
+        ld      b, (hl)                 ; BC = z of j-1
+        pop     hl
+        push    hl
+        inc     hl
+        ld      a, (hl)
+        call    vis_at
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)                 ; DE = z of j
+        ld      h, b
+        ld      l, c
+        or      a
+        sbc     hl, de                  ; z(j-1) - z(j)
+        pop     hl
+        jr      c, so_next
+        jr      z, so_next
+        ld      a, (hl)                 ; swap
+        inc     hl
+        ld      b, (hl)
+        ld      (hl), a
+        dec     hl
+        ld      (hl), b
+        ld      hl, so_j
+        dec     (hl)
+        jr      so_in
+so_next:
+        ld      hl, so_i1
+        inc     (hl)
+        jr      so_out
+
+vis_at:                                 ; HL = vis + A * 16
+        ld      l, a
+        ld      h, 0
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        ld      de, vis
+        add     hl, de
+        ret
+
+; sd_assign: nearest first: sprites (from the top down), patterns (shared by
+; objects with the same frame), palettes. Room runs out: the furthest go without.
+sd_assign:
+        ld      a, SCN_HW
+        ld      (hs_left), a
+        xor     a
+        ld      (fc_n), a
+        ld      a, (nvis)
+        or      a
+        ret     z
+        ld      (sa_i), a
+sa_l:
+        ld      hl, sa_i
+        dec     (hl)
+        ld      e, (hl)
+        ld      d, 0
+        ld      hl, order
+        add     hl, de
+        ld      a, (hl)
+        call    vis_at
+        push    hl
+        pop     iy
+        ; tiles
+        ld      a, (iy+V_TW)
+        ld      b, (iy+V_TH)
+        ld      c, a
+        xor     a
+sa_t:
+        add     a, c
+        djnz    sa_t
+        ld      (sa_n), a
+        ld      b, a
+        ld      a, (hs_left)
+        cp      b
+        jp      c, sa_next              ; no sprites left for it
+        ; pattern: the same frame already given this time?
+        ld      a, (fc_n)
+        or      a
+        jr      z, sa_new
+        ld      b, a
+        ld      hl, fc_tab
+sa_f:
+        ld      a, (hl)
+        cp      (iy+V_FIRST)
+        jr      nz, sa_fn
+        inc     hl
+        ld      a, (hl)
+        dec     hl
+        cp      (iy+V_FIRST+1)
+        jr      nz, sa_fn
+        inc     hl
+        inc     hl
+        ld      a, (hl)                 ; its patterns
+        jr      sa_pat
+sa_fn:
+        inc     hl
+        inc     hl
+        inc     hl
+        inc     hl
+        djnz    sa_f
+sa_new:
+        ld      a, (fc_n)
+        cp      16
+        jr      nc, sa_next
+        ld      a, (sa_n)
+        ld      b, a
+        ld      a, (pp_base)
+        add     a, PAT_HALF
+        ld      c, a                    ; end of this half
+        ld      a, (pp)
+        add     a, b
+        cp      c
+        jr      z, sa_room
+        jr      nc, sa_next             ; no pattern room
+sa_room:
+        ld      a, (fc_n)
+        add     a, a
+        add     a, a
+        ld      e, a
+        ld      d, 0
+        ld      hl, fc_tab
+        add     hl, de
+        ld      a, (iy+V_FIRST)
+        ld      (hl), a
+        inc     hl
+        ld      a, (iy+V_FIRST+1)
+        ld      (hl), a
+        inc     hl
+        ld      a, (pp)
+        ld      (hl), a
+        inc     hl
+        ld      a, (sa_n)
+        ld      (hl), a
+        ld      hl, fc_n
+        inc     (hl)
+        ld      a, (pp)
+        ld      c, a
+        ld      a, (sa_n)
+        add     a, c
+        ld      (pp), a
+        ld      a, c
+sa_pat:
+        ld      (sa_p), a
+        ; palette
+        ld      a, (iy+V_PAL)
+        call    pal_get
+        jr      c, sa_next
+        ld      (iy+V_PSL), a
+        ld      a, (sa_p)
+        ld      (iy+V_PAT), a
+        ld      a, (sa_n)
+        ld      b, a
+        ld      a, (hs_left)
+        sub     b
+        ld      (hs_left), a
+        ld      (iy+V_HS), a
+sa_next:
+        ld      a, (sa_i)
+        or      a
+        jp      nz, sa_l
+        ret
+
+; pal_get: sprite palette (6-15) holding arcade palette A, loaded if need be; carry: none free
+pal_get:
+        ld      c, a
+        ld      hl, pal_id
+        ld      b, 0
+pg_f:
+        ld      a, (hl)
+        cp      c
+        jr      z, pg_hit
+        inc     hl
+        inc     b
+        ld      a, b
+        cp      NPAL
+        jr      nz, pg_f
+        ; the least recently used, if not used this frame or the last
+        ld      hl, pal_st
+        ld      b, 0                    ; best slot
+        ld      d, 0                    ; best age
+        ld      e, 0
+pg_a:
+        ld      a, (fr_cnt)
+        sub     (hl)                    ; age
+        cp      d
+        jr      c, pg_an
+        jr      z, pg_an
+        ld      d, a
+        ld      b, e
+pg_an:
+        inc     hl
+        inc     e
+        ld      a, e
+        cp      NPAL
+        jr      nz, pg_a
+        ld      a, d
+        cp      2
+        ret     c                       ; (carry) all in use now or a moment ago
+        ; load arcade palette C into slot B
+        ld      e, b
+        ld      d, 0
+        ld      hl, pal_id
+        add     hl, de
+        ld      (hl), c
+        push    bc
+        call    pal_load
+        pop     bc
+        ld      a, b
+        jr      pg_set
+pg_hit:
+        ld      a, b
+pg_set:
+        ld      e, a
+        ld      d, 0
+        ld      hl, pal_st
+        add     hl, de
+        ld      a, (fr_cnt)
+        ld      (hl), a
+        ld      a, e
+        add     a, 6
+        or      a
+        ret
+
+; pal_load: arcade sprite palette C (14ED8h + C * 32) into sprite palette B + 6
+pal_load:
+        ld      a, 0FFh                 ; slot 7 was used for other things: map afresh
+        ld      (ro_pg), a
+        push    bc
+        ld      l, c
+        ld      h, 0
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        ld      de, R_SPAL
+        add     hl, de
+        ld      (pl_a), hl
+        ld      ix, pl_buf
+        ld      b, 16
+pl_l:
+        push    bc
+        ld      hl, (pl_a)
+        ld      a, 1
+        call    rd16
+        call    nreg9_ix
+        ld      hl, (pl_a)
+        inc     hl
+        inc     hl
+        ld      (pl_a), hl
+        pop     bc
+        djnz    pl_l
+        pop     bc
+        NREG    43h, 20h                ; sprites, first palette
+        ld      a, b
+        add     a, 6
+        add     a, a
+        add     a, a
+        add     a, a
+        add     a, a
+        NREGA   40h
+        ld      hl, pl_buf
+        ld      b, 32
+pl_w:
+        ld      a, (hl)
+        NREGA   44h
+        inc     hl
+        djnz    pl_w
+        ret
+
+; sd_write: the back attribute buffer: each object's tiles at its sprites
+sd_write:
+        NREG    57h, SCN_BUFPG
+        ld      hl, (sd_buf)
+        call    buf_empty
+        ld      a, (nvis)
+        or      a
+        ret     z
+        ld      b, a
+        ld      iy, vis
+sw_o:
+        push    bc
+        ld      a, (iy+V_PAT)
+        or      a
+        call    nz, sw_obj
+        ld      de, V_LEN
+        add     iy, de
+        pop     bc
+        djnz    sw_o
+        ret
+
+sw_obj:
+        ; out = buf + first sprite * 5
+        ld      l, (iy+V_HS)
+        ld      h, 0
+        ld      d, h
+        ld      e, l
+        add     hl, hl
+        add     hl, hl
+        add     hl, de
+        ld      de, (sd_buf)
+        add     hl, de
+        ld      (sw_out), hl
+        ; tile step on screen: 16 << scale
+        ld      a, (iy+V_S)
+        ld      hl, 16
+        or      a
+        jr      z, sw_st
+        ld      b, a
+sw_sh:
+        add     hl, hl
+        djnz    sw_sh
+sw_st:
+        ld      (sw_step), hl
+        ; attribute 2: palette, mirror; 4: 4-bit, scale X and Y
+        ld      a, (iy+V_PSL)
+        add     a, a
+        add     a, a
+        add     a, a
+        add     a, a
+        ld      b, a
+        ld      a, (iy+V_FL)
+        or      a
+        jr      z, sw_nm
+        ld      a, 8
+sw_nm:
+        or      b
+        ld      (sw_a2), a
+        ld      a, (iy+V_S)
+        add     a, a
+        add     a, a
+        add     a, a
+        ld      b, a
+        ld      a, (iy+V_S)
+        add     a, a
+        or      b
+        or      80h
+        ld      (sw_a4), a
+        ; rows
+        ld      l, (iy+V_Y)
+        ld      h, (iy+V_Y+1)
+        ld      (sw_y), hl
+        ld      a, (iy+V_PAT)
+        ld      (sw_n), a
+        ld      a, (iy+V_TH)
+        ld      (sw_ty), a
+sw_row:
+        ld      l, (iy+V_X)
+        ld      h, (iy+V_X+1)
+        ld      (sw_x), hl
+        ld      a, (iy+V_TW)
+        ld      (sw_tx), a
+        ; mirrored: the row's tiles right to left (pattern n + tw - 1 first)
+        ld      a, (sw_n)
+        ld      (sw_np), a
+        ld      a, (iy+V_FL)
+        or      a
+        jr      z, sw_col
+        ld      a, (iy+V_TW)
+        dec     a
+        ld      b, a
+        ld      a, (sw_n)
+        add     a, b
+        ld      (sw_np), a
+sw_col:
+        call    sw_tile
+        ld      hl, (sw_x)
+        ld      de, (sw_step)
+        add     hl, de
+        ld      (sw_x), hl
+        ld      a, (iy+V_FL)
+        or      a
+        ld      a, (sw_np)
+        jr      z, sw_inc
+        dec     a
+        dec     a
+sw_inc:
+        inc     a
+        ld      (sw_np), a
+        ld      hl, sw_tx
+        dec     (hl)
+        jr      nz, sw_col
+        ld      a, (sw_n)
+        add     a, (iy+V_TW)
+        ld      (sw_n), a
+        ld      hl, (sw_y)
+        ld      de, (sw_step)
+        add     hl, de
+        ld      (sw_y), hl
+        ld      hl, sw_ty
+        dec     (hl)
+        jr      nz, sw_row
+        ret
+
+; sw_tile: pattern sw_np at (sw_x, sw_y), unless wholly off the screen
+sw_tile:
+        ld      hl, (sw_out)
+        push    hl
+        ld      de, 5
+        add     hl, de
+        ld      (sw_out), hl
+        pop     hl
+        ; x in -step .. 319, y in -step .. 255
+        ld      de, (sw_x)
+        ld      a, d
+        bit     7, a
+        jr      z, st_xp
+        push    hl
+        ld      hl, (sw_step)
+        add     hl, de
+        bit     7, h
+        pop     hl
+        ret     nz
+        jr      st_x
+st_xp:
+        push    hl
+        ex      de, hl
+        ld      de, 320
+        or      a
+        sbc     hl, de
+        pop     hl
+        ret     nc
+st_x:
+        ld      de, (sw_y)
+        bit     7, d
+        jr      z, st_yp
+        push    hl
+        ld      hl, (sw_step)
+        add     hl, de
+        bit     7, h
+        pop     hl
+        ret     nz
+        jr      st_y
+st_yp:
+        ld      a, d
+        or      a
+        ret     nz                      ; y >= 256
+st_y:
+        ld      a, (sw_x)
+        ld      (hl), a
+        inc     hl
+        ld      a, (sw_y)
+        ld      (hl), a
+        inc     hl
+        ld      a, (sw_x+1)
+        and     1
+        ld      b, a
+        ld      a, (sw_a2)
+        or      b
+        ld      (hl), a
+        inc     hl
+        ld      a, (sw_np)
+        srl     a
+        or      0C0h
+        ld      (hl), a
+        inc     hl
+        ld      a, (sw_np)
+        and     1
+        rrca
+        rrca                            ; N6 -> bit 6
+        ld      b, a
+        ld      a, (sw_y+1)
+        and     1
+        or      b
+        ld      b, a
+        ld      a, (sw_a4)
+        or      b
+        ld      (hl), a
+        ret
+
+; sd_upload: this frame's patterns into the half not on show
+sd_upload:
+        ld      a, (fc_n)
+        or      a
+        ret     z
+        ld      hl, spr_busy            ; (the ISR leaves port 303Bh alone meanwhile)
+        inc     (hl)
+        ld      a, (pp_base)
+        srl     a                       ; pattern slot (both halves start even)
+        ld      bc, 303Bh
+        out     (c), a
+        ld      a, (fc_n)
+        ld      b, a
+        ld      ix, fc_tab
+su_f:
+        push    bc
+        ld      l, (ix+0)
+        ld      h, (ix+1)               ; first pattern in NEXTRUN.SPR
+        ld      b, (ix+3)               ; count
+su_p:
+        push    bc
+        push    hl
+        ; page SPR_PAT_PG + g >> 6, offset (g & 63) * 128
+        ld      a, h                    ; g >> 6 = H << 2 | L >> 6
+        add     a, a
+        add     a, a
+        ld      b, a
+        ld      a, l
+        rlca
+        rlca
+        and     3
+        or      b
+        add     a, SPR_PAT_PG
+        NREGA   57h
+        ld      a, l
+        and     3Fh
+        ld      l, 0
+        srl     a
+        rr      l
+        or      0E0h
+        ld      h, a
+        ld      bc, 80h*256+5Bh
+        otir
+        pop     hl
+        inc     hl
+        pop     bc
+        djnz    su_p
+        ld      de, 4
+        add     ix, de
+        pop     bc
+        djnz    su_f
+        xor     a
+        ld      (spr_busy), a
+        ret
+
+; CPU 0 ROM reads (E000h-1FFFFh in pages SCN_PG..) through slot 7
+
+rom_open:
+        ld      a, 57h
+        call    nr_rd
+        ld      (ro_s7), a
+        ld      a, 0FFh
+        ld      (ro_pg), a
+        ret
+rom_close:
+        ld      a, (ro_s7)
+        NREGA   57h
+        ret
+
+; rd8: A = byte at A:HL (A = address bits 16-17); HL kept
+rd8:
+        push    hl
+        push    bc
+        add     a, a
+        add     a, a
+        add     a, a                    ; bits 16-17 x 8 pages
+        ld      c, a
+        ld      a, h
+        rlca
+        rlca
+        rlca
+        and     7
+        add     a, c
+        add     a, SCN_PG-7             ; E000h is the first page
+        ld      b, a
+        ld      a, (ro_pg)
+        cp      b
+        jr      z, r8_same
+        ld      a, b
+        ld      (ro_pg), a
+        NREGA   57h
+r8_same:
+        ld      a, h
+        or      0E0h
+        ld      h, a
+        ld      a, (hl)
+        pop     bc
+        pop     hl
+        ret
+
+; rd16: HL = big-endian word at A:HL
+rd16:
+        push    af
+        call    rd8
+        ld      b, a
+        pop     af
+        inc     hl
+        call    rd8
+        ld      l, a
+        ld      h, b
+        ret
+
+; rd32: A:HL = the low 18 bits of the big-endian long at A:HL
+rd32:
+        push    af
+        push    hl
+        inc     hl
+        inc     hl
+        call    rd16                    ; low word (A unchanged: within the same 64K? see below)
+        ld      (r32_lo), hl
+        pop     hl
+        pop     af
+        inc     hl
+        call    rd8                     ; byte 1 (bits 23:16)
+        and     3
+        ld      hl, (r32_lo)
+        ret
+
+
+r32_lo      DW  0
+ro_s7       DB  0
+ro_pg       DB  0
+scn_live    DB  0
+spr_ok      DB  0
+scn_ptr     DS  3
+scn_total   DB  0
+seg_pos     DW  0
+seg_freq    DW  0
+seg_off1    DW  0
+seg_off2    DW  0
+seg_addr    DS  3
+ss_e        DS  3
+sc_spd      DB  0
+sc_half     DB  0
+fr_cnt      DB  0
+sd_s7       DB  0
+sd_buf      DW  0
+sd_z16      DW  0
+sd_x0       DW  0
+sd_y        DW  0
+sd_dw       DW  0
+sd_dh       DW  0
+nvis        DB  0
+so_i1       DB  0
+so_j        DB  0
+sa_i        DB  0
+sa_n        DB  0
+sa_p        DB  0
+hs_left     DB  0
+pp          DB  0
+pp_base     DB  0
+fc_n        DB  0
+fc_tab      DS  16*4
+pal_id      DS  NPAL
+pal_st      DS  NPAL
+pl_a        DW  0
+pl_buf      DS  32
+sw_out      DW  0
+sw_step     DW  0
+sw_a2       DB  0
+sw_a4       DB  0
+sw_x        DW  0
+sw_y        DW  0
+sw_n        DB  0
+sw_np       DB  0
+sw_tx       DB  0
+sw_ty       DB  0
+sp_hdr      DS  16
+s_nrspr     DB  "NRSPR", 1
+fn_spr      DB  "NEXTRUN.SPR", 0
+order       DS  SCN_OBJ
+vis         DS  SCN_OBJ*V_LEN
+scn_tab     DS  SCN_OBJ*O_LEN
+scn_end:
+        IF      scn_end > 0E000h
+        .ERROR  scenery page too large
+        ENDIF
+        END
