@@ -21,6 +21,7 @@ stats_new:
         ; fall into stats_stage
 ; stats_stage: a stage starts: its lap time from zero
 stats_stage:
+        call    scn_stage               ; this stage's scenery list
         xor     a
         ld      (st_lm), a
         ld      (st_ls), a
@@ -34,6 +35,7 @@ stats_stage:
 ; stats_tick: one arcade tick (30 a second)
 stats_tick:
         call    pi_tick                 ; Pi sound: music requests, engine note
+        call    scn_tick                ; roadside scenery
         ; time: one second every 30 ticks, down to 0
         ld      hl, st_tsub
         inc     (hl)
@@ -272,3 +274,126 @@ fd_l:
         djnz    fd_l
         ret
 fps_txt DB      "00 FPS", 0
+
+; draw_hud: speed (bottom left), gear (bottom middle), FPS bookkeeping (bank 0)
+draw_hud:
+        call    scn_draw                ; roadside scenery: positions for the ISR
+        call    hud_top                 ; time, score, lap (top band)
+        ; frames per second, measured over each second of vblanks
+        ld      a, (fps_mark)
+        ld      b, a
+        ld      a, (frames)
+        sub     b
+        ld      hl, vb_rate
+        cp      (hl)
+        jr      c, dh_same
+        ld      a, (frames)
+        ld      (fps_mark), a
+        ld      a, (fps_cnt)
+        ld      (fps_disp), a
+        xor     a
+        ld      (fps_cnt), a
+dh_same:
+        ; redraw only if speed, gear, fps or lock changed since this buffer was drawn
+        ld      a, (back_bank)
+        cp      L2_BANK_A
+        ld      de, hud_sig_a
+        jr      z, dh_sa
+        ld      de, hud_sig_b
+dh_sa:
+        ld      hl, speed
+        ld      a, (de)
+        cp      (hl)
+        jr      nz, dh_new
+        inc     de
+        inc     hl
+        ld      a, (de)
+        cp      (hl)
+        jr      nz, dh_new
+        inc     de
+        ld      a, (gear)
+        ex      de, hl
+        cp      (hl)
+        ex      de, hl
+        jr      nz, dh_new
+        inc     de
+        ld      a, (fps_disp)
+        ex      de, hl
+        cp      (hl)
+        ex      de, hl
+        jr      nz, dh_new
+        inc     de
+        ld      a, (lock_n)
+        ex      de, hl
+        cp      (hl)
+        ex      de, hl
+        ret     z                       ; nothing to redraw
+dh_new:
+        ld      a, (back_bank)
+        cp      L2_BANK_A
+        ld      de, hud_sig_a
+        jr      z, dh_sb
+        ld      de, hud_sig_b
+dh_sb:
+        ld      hl, (speed)
+        ex      de, hl
+        ld      (hl), e
+        inc     hl
+        ld      (hl), d
+        inc     hl
+        ld      a, (gear)
+        ld      (hl), a
+        inc     hl
+        ld      a, (fps_disp)
+        ld      (hl), a
+        inc     hl
+        ld      a, (lock_n)
+        ld      (hl), a
+        ; "nnn KM/H"
+        ld      hl, (speed)
+        ld      ix, hud_buf
+        ld      bc, 100
+        call    hud_digit
+        ld      bc, 10
+        call    hud_digit
+        ld      a, l
+        add     a, '0'
+        ld      (ix+0), a
+        ld      a, (hud_buf)            ; blank leading zeros
+        cp      '0'
+        jr      nz, dh_lz
+        ld      a, ' '
+        ld      (hud_buf), a
+        ld      a, (hud_buf+1)
+        cp      '0'
+        jr      nz, dh_lz
+        ld      a, ' '
+        ld      (hud_buf+1), a
+dh_lz:
+        ld      hl, hud_kmh
+        ld      de, hud_buf+3
+        ld      bc, 5
+        ldir
+        ld      a, 244                  ; speed: bottom left
+        ld      (dt_row), a
+        ld      hl, hud_buf
+        ld      de, 8
+        call    draw_text
+        ld      a, 4
+        ld      (dt_row), a
+        ld      hl, hud_low
+        ld      a, (gear)
+        or      a
+        jr      z, dh_g
+        ld      hl, hud_high
+dh_g:
+        ld      a, 244                  ; gear: bottom middle
+        ld      (dt_row), a
+        ld      de, 160-9*4
+        call    draw_text
+        ld      a, 4
+        ld      (dt_row), a
+        NREG    50h, 0FFh
+        ld      a, 0FFh
+        ld      (win_cur), a
+        ret

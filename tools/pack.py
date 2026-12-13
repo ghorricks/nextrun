@@ -10,7 +10,7 @@ import struct
 import romdata
 
 PAGE = 0x2000
-DATA_FMT = 10                         # NEXTRUN.DAT format; the engine refuses other versions
+DATA_FMT = 11                         # NEXTRUN.DAT format; the engine refuses other versions
 DATA_FIRST, DATA_LAST = 40, 97
 CAR_PAGE0, CAR_INFO_PAGE = 91, 94
 HEIGHT_PAGE, COLOUR_PAGE, RUNS_PAGE, STAGE_PAGE0 = 40, 42, 44, 46
@@ -138,7 +138,7 @@ def split_pages(rom0, rom1):
     return [bytes(info), bytes(path[:PAGE]), bytes(path[PAGE:])], lvl
 
 
-SND_FIRST_PAGE = None            # set by horizon_pages: the sound ROMs' first page
+SND_FIRST_PAGE = None            # set by horizon_pages: the first page outside the count
 HZ_DIR_PAGE = 98                 # horizon directory; stage blocks follow (loaded on demand)
 
 
@@ -161,10 +161,17 @@ def horizon_pages(rom_path, rom0):
         idx += len(b) // PAGE
     # the sound ROMs (for the Pi): after the blocks, outside the header's page count
     # (not loaded at start); directory 60h: their file page index and page count
-    snd = b"".join(romdata.load_sound_roms(rom_path))
-    d[0x60], d[0x61] = idx, len(snd) // PAGE
+    # CPU 0's E000h-1FFFFh (stage, scenery and sprite tables) for the roadside scenery;
+    # directory 62h: their file page index and count
     global SND_FIRST_PAGE
     SND_FIRST_PAGE = DATA_FIRST + idx
+    scn = bytes(rom0.b[0xE000:0x20000])
+    d[0x62], d[0x63] = idx, len(scn) // PAGE
+    for k in range(0, len(scn), PAGE):
+        out.append(scn[k:k + PAGE])
+    idx += len(scn) // PAGE
+    snd = b"".join(romdata.load_sound_roms(rom_path))
+    d[0x60], d[0x61] = idx, len(snd) // PAGE
     for k in range(0, len(snd), PAGE):
         out.append(snd[k:k + PAGE])
     return [bytes(d)] + out

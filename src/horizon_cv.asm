@@ -81,11 +81,26 @@ hb_w:
         call    hz_font                 ; the arcade's font into the directory page
         ; the sound ROMs after the blocks (outside the header's count: not loaded
         ; at start); directory 60h: their file page index and page count
+        ; then CPU 0's E000h-1FFFFh (stage, scenery and sprite tables) for the scenery;
+        ; directory 62h: their file page index and count
         NREG    57h, PG_DIR
         ld      a, (hz_fidx)
+        ld      (0E062h), a
+        add     a, SCN_PAGES
         ld      (0E060h), a
         ld      a, SND_PAGES
         ld      (0E061h), a
+        ld      a, SCN_PAGES
+        ld      (0E063h), a
+        ld      a, PG_SCN+SCN_FIRST
+hb_scn:
+        ld      (hb_pg), a
+        call    out_write_p
+        jp      c, hb_fail
+        ld      a, (hb_pg)
+        inc     a
+        cp      PG_SCN+SCN_FIRST+SCN_PAGES
+        jr      nz, hb_scn
         ld      a, PG_SND
 hb_snd:
         ld      (hb_pg), a

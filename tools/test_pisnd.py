@@ -8,8 +8,9 @@ NEX, SYM, DAT, ARM = sys.argv[1:5]
 syms = {l.split()[0]: int(l.split()[2].rstrip("H"), 16) for l in open(SYM)
         if len(l.split()) == 3 and l.split()[1] == "EQU"}
 dat = open(DAT, "rb").read()
-count = dat[7]
-snd = dat[16 + count * 8192: 16 + (count + 28) * 8192]
+dirpg = dat[16 + 58 * 8192: 16 + 59 * 8192]        # the directory page (file page 58)
+sidx = dirpg[0x60]                                  # the sound ROMs' first file page
+snd = dat[16 + sidx * 8192: 16 + (sidx + 28) * 8192]
 arm = open(ARM, "rb").read()
 
 

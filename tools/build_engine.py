@@ -72,12 +72,18 @@ with open(os.path.join(SRC, "build.inc"), "w") as f:
     for name, (rom, off, crc) in romdata.PROGRAM_ROMS.items():
         if rom == "rom0" and off >= 0x20000:
             f.write(f"            DB {crc_db(crc)}, PG_HZMAP, {off & 1}, 2, 1 ; {name} (30000h-3BFFFh)\n")
-    f.write("            DB 0,0,0,0\nZP_TABLE4:\n")        # sound ROMs, 32K each (for the Pi)
+    f.write("            DB 0,0,0,0\nZP_TABLE4:\n")
+    for name, (rom, off, crc) in romdata.PROGRAM_ROMS.items():   # CPU 0's first 128K again (scenery)
+        if rom == "rom0" and off < 0x20000:
+            f.write(f"            DB {crc_db(crc)}, PG_SCN, {off & 1}, 2, 2 ; {name} (whole file)\n")
+    # sound ROMs, 32K each (for the Pi)
     for i, (name, crc) in enumerate(romdata.SOUND_ROMS):
         f.write(f"            DB {crc_db(crc)}, PG_SND+{i * 4}, 0, 1, 0 ; {name}\n")
     f.write("            DB 0,0,0,0\n")
     # horizon builder: stage ids, palette patches per stage, first block's file page index
     f.write("HZ_SID      DB " + ",".join(str(s) for s in romdata.STAGE_ORDER) + "\n")
+    # each stage's entry in CPU 0's stage table (ROAD_SEG_TABLE + id * 4), for the scenery
+    f.write("SCN_SID     DB " + ",".join(str(romdata.STAGE_MAPPING_USA[s]) for s in romdata.STAGE_ORDER) + "\n")
     f.write("HZ_PATCH:\n")
     for sid in romdata.STAGE_ORDER:
         ps = horizon.PAL_PATCH.get(romdata.STAGE_MAPPING_USA[sid], [])

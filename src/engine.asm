@@ -141,6 +141,10 @@ mn_next         DB 0
 tr_t            DB 0                    ; stage change tick (0 = none)
 route_hist      DS 5
 dat_pages       DB 0                    ; NEXTRUN.DAT's counted pages
+snd_fidx        DB 0                    ; NEXTRUN.DAT: the sound ROMs' first file page, count
+snd_n           DB 0
+scn_fidx        DB 0                    ; CPU 0's E000h-1FFFFh (scenery tables): first file page, count
+scn_n           DB 0
 st_score        DS 4                    ; BCD, low byte first
 st_time         DB 0
 st_tsub         DB 0
@@ -326,7 +330,8 @@ main_loop:
         call    hz_draw                 ; horizon over the sky
         ld      hl, fps_draw            ; frame rate, top middle (F)
         call    b0_call
-        call    draw_hud
+        ld      hl, draw_hud
+        call    b0_call
         call    request_flip
         jr      main_loop
 
@@ -788,8 +793,8 @@ ps_pf:
         ld      d, a
 ps_hide:
         ld      a, d
-        cp      40
-        ret     nc
+        cp      SCN_SPR
+        jr      nc, ps_scn
         xor     a
         out     (c), a
         out     (c), a
@@ -798,6 +803,15 @@ ps_hide:
         out     (c), a
         inc     d
         jr      ps_hide
+
+ps_scn:                                 ; then the scenery from sprite 40 (the hidden 4-byte
+        ld      bc, 303Bh               ; sprites above don't end exactly there): the buffer
+        ld      a, SCN_SPR              ; the main loop handed over
+        out     (c), a
+        ld      hl, (scn_show)
+        ld      bc, SCN_N*5*256+57h
+        otir
+        ret
 
 ; passenger C (0 male, 1 female), offset table at IX
 ps_passenger:
@@ -1122,127 +1136,6 @@ ay_div  DB      0
 
 ; ---------------------------------------------------------------------------
 ; draw_hud: speed (top left) and gear (top right) in the top letterbox of the back screen
-draw_hud:
-        ld      hl, hud_top             ; time, score, lap (top band)
-        call    b0_call
-        ; frames per second, measured over each second of vblanks
-        ld      a, (fps_mark)
-        ld      b, a
-        ld      a, (frames)
-        sub     b
-        ld      hl, vb_rate
-        cp      (hl)
-        jr      c, dh_same
-        ld      a, (frames)
-        ld      (fps_mark), a
-        ld      a, (fps_cnt)
-        ld      (fps_disp), a
-        xor     a
-        ld      (fps_cnt), a
-dh_same:
-        ; redraw only if speed, gear, fps or lock changed since this buffer was drawn
-        ld      a, (back_bank)
-        cp      L2_BANK_A
-        ld      de, hud_sig_a
-        jr      z, dh_sa
-        ld      de, hud_sig_b
-dh_sa:
-        ld      hl, speed
-        ld      a, (de)
-        cp      (hl)
-        jr      nz, dh_new
-        inc     de
-        inc     hl
-        ld      a, (de)
-        cp      (hl)
-        jr      nz, dh_new
-        inc     de
-        ld      a, (gear)
-        ex      de, hl
-        cp      (hl)
-        ex      de, hl
-        jr      nz, dh_new
-        inc     de
-        ld      a, (fps_disp)
-        ex      de, hl
-        cp      (hl)
-        ex      de, hl
-        jr      nz, dh_new
-        inc     de
-        ld      a, (lock_n)
-        ex      de, hl
-        cp      (hl)
-        ex      de, hl
-        ret     z                       ; nothing to redraw
-dh_new:
-        ld      a, (back_bank)
-        cp      L2_BANK_A
-        ld      de, hud_sig_a
-        jr      z, dh_sb
-        ld      de, hud_sig_b
-dh_sb:
-        ld      hl, (speed)
-        ex      de, hl
-        ld      (hl), e
-        inc     hl
-        ld      (hl), d
-        inc     hl
-        ld      a, (gear)
-        ld      (hl), a
-        inc     hl
-        ld      a, (fps_disp)
-        ld      (hl), a
-        inc     hl
-        ld      a, (lock_n)
-        ld      (hl), a
-        ; "nnn KM/H"
-        ld      hl, (speed)
-        ld      ix, hud_buf
-        ld      bc, 100
-        call    hud_digit
-        ld      bc, 10
-        call    hud_digit
-        ld      a, l
-        add     a, '0'
-        ld      (ix+0), a
-        ld      a, (hud_buf)            ; blank leading zeros
-        cp      '0'
-        jr      nz, dh_lz
-        ld      a, ' '
-        ld      (hud_buf), a
-        ld      a, (hud_buf+1)
-        cp      '0'
-        jr      nz, dh_lz
-        ld      a, ' '
-        ld      (hud_buf+1), a
-dh_lz:
-        ld      hl, hud_kmh
-        ld      de, hud_buf+3
-        ld      bc, 5
-        ldir
-        ld      a, 244                  ; speed: bottom left
-        ld      (dt_row), a
-        ld      hl, hud_buf
-        ld      de, 8
-        call    draw_text
-        ld      a, 4
-        ld      (dt_row), a
-        ld      hl, hud_low
-        ld      a, (gear)
-        or      a
-        jr      z, dh_g
-        ld      hl, hud_high
-dh_g:
-        ld      a, 244                  ; gear: bottom middle
-        ld      (dt_row), a
-        ld      de, 160-9*4
-        call    draw_text
-        ld      a, 4
-        ld      (dt_row), a
-        NREG    50h, 0FFh
-        ld      a, 0FFh
-        ld      (win_cur), a
-        ret
 
 ; fps_draw: "nn FPS" at the top middle of the picture (in the sky), every frame when
 ; it is on (F or the menu); those sky lines are drawn again next time
@@ -2125,9 +2018,9 @@ game_hi:
         INCLUDE "trans.asm"
         INCLUDE "hzload.asm"
         INCLUDE "stghud.asm"
-        INCLUDE "ayload.asm"
         INCLUDE "stats.asm"
         INCLUDE "pisnd.asm"
+        INCLUDE "scenery.asm"
 data_end:
         IF      data_end > 0E000h
         .ERROR  bank 0 code and data run into the road code store

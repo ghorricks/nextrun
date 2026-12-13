@@ -13,6 +13,9 @@ PG_ROM0     EQU 72
 PG_ROAD     EQU 88
 PG_SPR      EQU 92
 PG_OUT      EQU 33
+PG_SCN      EQU 136                     ; CPU 0's first 128K again, for the scenery (16 pages)
+SCN_FIRST   EQU 7                       ; its pages 7-15 (E000h-1FFFFh) go to NEXTRUN.DAT
+SCN_PAGES   EQU 9
 PG_SND      EQU 160                     ; sound ROMs while building (28 pages, 2MB)
 SND_PAGES   EQU 28
 DAT_PAGES   EQU 59                      ; written first (header count fixed by hz_build)
@@ -283,6 +286,14 @@ zs_hz:
         ld      (sk_left), a
         ld      (sk_left+2), a
         ld      a, (iy+7)
+        cp      2
+        jr      nz, zs_h1
+        ld      a, 1                    ; mode 2: the whole 64K file
+        ld      (sk_left+2), a
+        xor     a
+        ld      b, a
+        jr      zs_h3
+zs_h1:
         or      a
         ld      a, 80h                  ; tile ROM: all 8000h bytes
         ld      b, 0
@@ -721,13 +732,13 @@ hz_pass:
         cp      0FFh                    ; 8 files
         ld      hl, s_badzip
         jp      nz, bdat_failc
-        ld      a, 4                    ; pass 4: the 7 sound ROMs (for the Pi)
+        ld      a, 4                    ; pass 4: CPU 0's first half again, the 7 sound ROMs
         ld      (zp_pass), a
         xor     a
         ld      (zp_found), a
         call    zip_pass
         ld      a, (zp_found)
-        cp      7Fh
+        cp      0FFh                    ; (the 9th file isn't counted: 8 bits)
         ld      hl, s_badzip
         jp      nz, bdat_failc
         call    map_std

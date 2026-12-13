@@ -24,9 +24,8 @@ NRS_PAGES   EQU (NRS_LEN + 1FFFh) / 2000h
 
 ; snd_init: Pi sound if there is a Pi, else NEXTRUN.AY's music as before
 snd_init:
-        call    pi_init
-        jp      c, ay_load
-        ret
+        call    scn_init                ; (start-up: the scenery tables too)
+        jp      pi_init                 ; (no Pi: no music; NEXTRUN.AY isn't used any more)
 
 ; ---------------------------------------------------------------------------
 ; pi_init: find NextPi, install nrsound if needed, start it. Carry if no Pi sound.
@@ -199,7 +198,7 @@ pin_g1:
         xor     a
         ld      (pi_pg), a
 pin_s:
-        ld      a, (dat_pages)          ; their first file page
+        ld      a, (snd_fidx)           ; their first file page
         ld      hl, pi_pg
         add     a, (hl)
         ld      b, 1
@@ -487,6 +486,7 @@ pi_names    DB  "MAGICAL SOUND SHOWER", 0
             DB  "PASSING BREEZE", 0, 0, 0, 0, 0, 0, 0
             DB  "SPLASH WAVE", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 pi_on       DB  0
+ay_names    DS  63                      ; the menu's tune names, 21 each
 pi_pg       DB  0
 pi_done     DB  0
 up_s7       DB  0
