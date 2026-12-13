@@ -14,13 +14,13 @@ PG_ROAD     EQU 88
 PG_SPR      EQU 92
 PG_OUT      EQU 33
 SP_FILE0    EQU 40                      ; scenery graphics: a sprite ROM half's 4 files, 16 pages each
-SP_OUT      EQU 104                     ; their patterns (26 pages)
-SP_OUTN     EQU 26
-SP_IDX      EQU 130                     ; their index page
-PG_SCN      EQU 136                     ; CPU 0's 256K again, for the scenery (32 pages)
+SP_OUT      EQU 104                     ; their patterns (34 pages)
+SP_OUTN     EQU 34
+SP_IDX      EQU 138                     ; their index page
+PG_SCN      EQU 139                     ; CPU 0's 256K again, for the scenery (32 pages)
 SCN_FIRST   EQU 7                       ; its pages 7-30 (E000h-3DFFFh) go to NEXTRUN.DAT
 SCN_PAGES   EQU 24
-PG_SND      EQU 168                     ; sound ROMs while building (28 pages, 2MB)
+PG_SND      EQU 171                     ; sound ROMs while building (28 pages, 2MB)
 SND_PAGES   EQU 28
 DAT_PAGES   EQU 59                      ; written first (header count fixed by hz_build)
 DAT_TOTAL   EQU 125                     ; with the horizon blocks (progress only)

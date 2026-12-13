@@ -86,12 +86,16 @@ hb_w:
         NREG    57h, PG_DIR
         ld      a, (hz_fidx)
         ld      (0E062h), a
-        add     a, SCN_PAGES
+        add     a, SCN_PAGES+1
         ld      (0E060h), a
         ld      a, SND_PAGES
         ld      (0E061h), a
-        ld      a, SCN_PAGES
+        ld      a, SCN_PAGES+1
         ld      (0E063h), a
+        ld      a, PG_SCN+1             ; 2000h-3FFFh first: the start line sprites (2B70h)
+        ld      (hb_pg), a
+        call    out_write_p
+        jp      c, hb_fail
         ld      a, PG_SCN+SCN_FIRST
 hb_scn:
         ld      (hb_pg), a
@@ -1438,6 +1442,47 @@ su_next:
         ld      a, (hl)
         cp      15
         jp      nz, su_st
+        ; the start line sprites (2B70h: 68 entries of 16 bytes, init_startline_sprites):
+        ; their types (+4, a word: type * 4)
+        ld      hl, 2B70h+4
+        ld      b, 68
+su_sl:
+        push    bc
+        push    hl
+        xor     a
+        call    c16
+        srl     h
+        rr      l
+        srl     h
+        rr      l
+        ld      a, l
+        call    su_set
+        pop     hl
+        ld      de, 16
+        add     hl, de
+        pop     bc
+        djnz    su_sl
+        ret
+su_set:                                 ; sp_map bit A
+        ld      c, a
+        srl     a
+        srl     a
+        srl     a
+        ld      e, a
+        ld      d, 0
+        ld      hl, sp_map
+        add     hl, de
+        ld      a, c
+        and     7
+        ld      b, a
+        ld      a, 1
+        jr      z, ss_b0
+ss_sh:
+        add     a, a
+        djnz    ss_sh
+ss_b0:
+        or      (hl)
+        ld      (hl), a
         ret
 
 ; sp_frames: every used type's frames 1-4 that are in this half (sp_half)

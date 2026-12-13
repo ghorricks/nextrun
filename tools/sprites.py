@@ -138,8 +138,12 @@ def car_pages(rom_path, rom0):
 
 # --- roadside scenery: NEXTRUN.SPR -------------------------------------------------
 SPR_FMT = 1
-SPR_OUT_PAGES = 26                  # pattern pages the converter has room for (64 patterns each)
+SPR_OUT_PAGES = 34                  # pattern pages the converter has room for (64 patterns each)
 R_SEGTAB, R_MASTER, R_TYPES = 0xE528, 0x1A43C, 0x11ED2
+
+
+R_START = 0x2B70                                   # start line sprites: 16 bytes each
+START_N = 0x44                                     # entries 0-67 (68: past the crowd)
 
 
 def scenery_types(rom0):
@@ -159,6 +163,8 @@ def scenery_types(rom0):
                 used.add(rom0.r8(t + 4 + k * 8 + 5))
             a += 4
             n += 1
+    for i in range(START_N):                       # the start line (init_startline_sprites)
+        used.add(rom0.r16(R_START + i * 16 + 4, signed=False) >> 2)
     return sorted(used)
 
 

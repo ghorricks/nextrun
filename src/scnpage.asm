@@ -21,7 +21,7 @@
 R_SEGTAB    EQU 0E528h                  ; CPU 0: stage table (ROAD_SEG_TABLE)
 R_MASTER    EQU 0A43Ch                  ; 1A43Ch: scenery pattern table (SPRITE_MASTER_TABLE)
 R_SPAL      EQU 4ED8h                   ; 14ED8h: sprite palettes, 32 bytes each
-SCN_OBJ     EQU 42                      ; scenery objects at once (the arcade has 79)
+SCN_OBJ     EQU 110                     ; scenery objects at once (the arcade has 79)
 O_Z         EQU 0                       ; object: z (4 bytes, 16.16), z16 0 = free
 O_XW        EQU 4                       ; x world (word)
 O_YW        EQU 6                       ; y world (word)
@@ -29,7 +29,8 @@ O_TYPE      EQU 8                       ; sprite type
 O_PAL       EQU 9                       ; arcade sprite palette
 O_FL        EQU 10                      ; ROM flags: bit 0 h-flip, 1 shadow, 7:4 routine
 O_WIDE      EQU 11                      ; road wider than 118h when it started
-O_LEN       EQU 12
+O_DP        EQU 12                      ; draw_props: bits 1:0 x anchor, 3:2 y anchor
+O_LEN       EQU 13
 V_Z         EQU 0                       ; visible object: z16 (word)
 V_X         EQU 2                       ; top left on screen (words)
 V_Y         EQU 4
@@ -123,7 +124,7 @@ si_m:
         ld      a, (sp_hdr+6)
         or      a
         jr      z, si_close
-        cp      27
+        cp      35
         jr      nc, si_close
         ld      b, a
         ld      c, SPR_PAT_PG
@@ -213,9 +214,81 @@ scn_stage:
         call    rd32                    ; its scenery list
         ld      (scn_ptr), hl
         ld      (scn_ptr+2), a
+        ld      a, (stage)
+        or      a
+        call    z, sl_init              ; stage 1: the start line
         ld      a, 1
         ld      (scn_live), a
         jp      rom_close
+
+; sl_init: OLevelObjs::init_startline_sprites: 68 entries of 16 bytes at CPU 0 2B70h:
+; +0 control (bit 0 h-flip, bit 2 wide road), +1 draw_props, +3 palette, +4 type * 4,
+; +6 x world, +8 y world, +10 z16. Into the first object slots (all free after scn_clear).
+sl_init:
+        ld      ix, scn_tab
+        ld      hl, 2B70h
+        ld      b, 68
+sl_l:
+        push    bc
+        ld      (sl_a), hl
+        ld      e, 0
+        call    sl_rd8                  ; control
+        ld      c, a
+        and     1
+        ld      (ix+O_FL), a            ; mirrored; routine 0
+        ld      a, c
+        rrca
+        rrca
+        and     1
+        ld      (ix+O_WIDE), a
+        ld      e, 1
+        call    sl_rd8
+        ld      (ix+O_DP), a
+        ld      e, 3
+        call    sl_rd8
+        ld      (ix+O_PAL), a
+        ld      e, 4
+        call    sl_rd16
+        srl     h
+        rr      l
+        srl     h
+        rr      l
+        ld      (ix+O_TYPE), l
+        ld      e, 6
+        call    sl_rd16
+        ld      (ix+O_XW), l
+        ld      (ix+O_XW+1), h
+        ld      e, 8
+        call    sl_rd16
+        ld      (ix+O_YW), l
+        ld      (ix+O_YW+1), h
+        ld      e, 10
+        call    sl_rd16
+        ld      (ix+O_Z), 0
+        ld      (ix+O_Z+1), 0
+        ld      (ix+O_Z+2), l
+        ld      (ix+O_Z+3), h
+        ld      de, O_LEN
+        add     ix, de
+        ld      hl, (sl_a)
+        ld      de, 16
+        add     hl, de
+        pop     bc
+        djnz    sl_l
+        ret
+sl_rd8:                                 ; A = byte at 2B70h entry + E
+        ld      hl, (sl_a)
+        ld      d, 0
+        add     hl, de
+        xor     a
+        jp      rd8
+sl_rd16:                                ; HL = word (big-endian) at entry + E
+        ld      hl, (sl_a)
+        ld      d, 0
+        add     hl, de
+        xor     a
+        jp      rd16
+sl_a        DW  0
 
 ; ---------------------------------------------------------------------------
 ; scn_tick: one game tick: new objects from the list, everything moves closer
@@ -461,6 +534,8 @@ ss_y7:
         inc     a
 ss_w:
         ld      (ix+O_WIDE), a
+        call    sa_dp
+        ld      (ix+O_DP), a
         ret
 ss_next:
         ld      hl, (ss_e)
@@ -810,6 +885,9 @@ sc_ayd:
 ; sc_anchor: anchors for object IX (OLevelObjs::setup_sprite_routine draw_props):
 ; C = x (0 centre, 1 left, 2 right), B = y (0 centre, 1 top, 2 bottom)
 sc_anchor:
+        ld      a, (ix+O_DP)
+        jr      sa_conv
+sa_dp:                                  ; A = draw_props for object IX's routine and flip
         ld      a, (ix+O_FL)
         ld      d, a
         rrca
@@ -825,6 +903,8 @@ sa_nf:
         ld      hl, sa_tab
         add     hl, de
         ld      a, (hl)                 ; draw_props: bits 1:0 x, 3:2 y (3 = centre)
+        ret
+sa_conv:
         ld      c, a
         rrca
         rrca
@@ -1626,8 +1706,12 @@ rd8:
         rlca
         rlca
         and     7
-        add     a, c
-        add     a, SCN_PG-7             ; E000h is the first page
+        add     a, c                    ; CPU 0 page (8K)
+        sub     7
+        jr      nc, r8_hi
+        ld      a, -1                   ; below E000h: only 2000h-3FFFh is kept
+r8_hi:
+        add     a, SCN_PG+1             ; E000h is the second page
         ld      b, a
         ld      a, (ro_pg)
         cp      b

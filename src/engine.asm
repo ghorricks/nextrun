@@ -1021,8 +1021,8 @@ start_stage:
         ld      hl, (0E000h+I_WIDTH)
         ld      (road_width+2), hl
         ld      (width_old), hl
-        call    neg_hl
-        ld      (car_x), hl             ; start centred on road 1
+        ld      (car_x), hl             ; start centred on road 0, the left road (CannonBall:
+                                        ; car_x_pos > 0 is the left side)
         ld      a, 80h                  ; the wheel centred
         ld      (in_steer), a
         ld      hl, LSTATE_A
