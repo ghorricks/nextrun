@@ -756,6 +756,8 @@ sc_axd:
         ld      hl, (sd_y)
         ld      de, (sd_dh)
         ld      a, (sd_ayy)
+        cp      1
+        jr      z, sc_ayd               ; top: y as it is
         or      a
         jr      nz, sc_ayb              ; bottom: y - height
         srl     d
@@ -763,6 +765,7 @@ sc_axd:
 sc_ayb:
         or      a
         sbc     hl, de
+sc_ayd:
         ld      (iy+V_Y), l
         ld      (iy+V_Y+1), h
         push    hl
@@ -804,39 +807,55 @@ sc_ayb:
         inc     (hl)
         ret
 
-; sc_anchor: anchors for object IX's routine: C = x (0 centre, 1 left, 2 right), B = y (0 centre, 2 bottom)
+; sc_anchor: anchors for object IX (OLevelObjs::setup_sprite_routine draw_props):
+; C = x (0 centre, 1 left, 2 right), B = y (0 centre, 1 top, 2 bottom)
 sc_anchor:
-        ld      bc, 0
         ld      a, (ix+O_FL)
         ld      d, a
         rrca
         rrca
         rrca
+        and     1Eh                     ; routine * 2
+        bit     0, d
+        jr      z, sa_nf
+        inc     a                       ; mirrored: the second of the pair
+sa_nf:
+        ld      e, a
+        ld      d, 0
+        ld      hl, sa_tab
+        add     hl, de
+        ld      a, (hl)                 ; draw_props: bits 1:0 x, 3:2 y (3 = centre)
+        ld      c, a
         rrca
-        and     0Fh                     ; routine
+        rrca
+        and     3
         cp      3
-        jr      nz, sa_7
-        ld      c, 1                    ; 3: left, mirrored right
-        bit     0, d
-        ret     z
-        ld      c, 2
+        jr      nz, sa_y
+        xor     a
+sa_y:
+        ld      b, a
+        ld      a, c
+        and     3
+        cp      3
+        jr      nz, sa_x
+        xor     a
+sa_x:
+        ld      c, a
         ret
-sa_7:
-        cp      7
-        jr      nz, sa_b
-        ld      b, 2                    ; 7: bottom; right, mirrored left
-        ld      c, 2
-        bit     0, d
-        ret     z
-        ld      c, 1
-        ret
-sa_b:
-        cp      4                       ; 4, 5, 6, 8, 9: bottom, centre
-        ret     c
-        cp      10
-        ret     nc
-        ld      b, 2
-        ret
+; per routine 0-15: draw_props normal, mirrored
+sa_tab      DB  08h, 08h                ; 0 normal: centre, bottom
+            DB  01h, 02h                ; 1 grass
+            DB  09h, 0Ah                ; 2 overhead clouds
+            DB  01h, 02h                ; 3 water
+            DB  08h, 08h, 08h, 08h, 08h, 08h  ; 4 lights, 5-6 checkpoint
+            DB  0Ah, 09h                ; 7
+            DB  08h, 08h, 08h, 08h      ; 8 no collision, 9 wide rocks
+            DB  01h, 02h                ; 10
+            DB  01h, 02h                ; 11 stone strips
+            DB  09h, 0Ah                ; 12
+            DB  00h, 00h                ; 13
+            DB  01h, 02h                ; 14
+            DB  08h, 08h                ; 15
 
 ; dbg_text: DBG_TXT lines for the D key: road position, width, objects seen; then the
 ; nearest 5: type, z16, top left x y, world x y, scale, ROM flags (all hex)
