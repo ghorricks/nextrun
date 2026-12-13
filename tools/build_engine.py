@@ -15,6 +15,17 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import pack  # noqa: E402
 DATA_FMT = pack.DATA_FMT
 
+# the Pi Zero's sound program (pi/): rebuilt when its sources change, gzipped into the .nex
+PI = os.path.join(ROOT, "pi")
+pi_bin = os.path.join(PI, "nrsound.arm")
+pi_src = [os.path.join(dp, f) for dp, _, fs in os.walk(PI) for f in fs
+          if f.endswith((".cpp", ".hpp", ".c", ".h")) or f == "Makefile"]
+if not os.path.exists(pi_bin) or max(os.path.getmtime(f) for f in pi_src) > os.path.getmtime(pi_bin):
+    subprocess.run(["make", "-s", "pi"], cwd=PI, check=True)
+import gzip  # noqa: E402
+nrs_gz = gzip.compress(open(pi_bin, "rb").read(), 9, mtime=0)
+NRS_BANK0, NRS_BANKS = 100, (len(nrs_gz) + 0x3FFF) // 0x4000   # pages 200.. (2MB machines)
+
 # build number: yymmdd.xx, xx counting builds made that day (build/buildno.txt)
 import datetime
 sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -36,6 +47,9 @@ with open(os.path.join(SRC, "build.inc"), "w") as f:
     f.write(f'NET_HOST    DB "{NET_HOST}", 0\n')
     f.write(f'BUILD_ID    DB "NRBUILD:{build_id}", 0\n')
     f.write(f"BUILD_W     EQU {len(cols)}\n")
+    f.write(f"NRS_PAGE    EQU {NRS_BANK0 * 2}\n")       # nrsound.gz in the .nex, from this page
+    f.write(f"NRS_LEN     EQU {len(nrs_gz)}\n")
+    f.write(f'NRS_LEN_S   DB "{len(nrs_gz)}", 0\n')
     # on-Next converter: which zip members to use (matched by CRC) and colour rounding
     import romdata, sprites
 
@@ -58,6 +72,9 @@ with open(os.path.join(SRC, "build.inc"), "w") as f:
     for name, (rom, off, crc) in romdata.PROGRAM_ROMS.items():
         if rom == "rom0" and off >= 0x20000:
             f.write(f"            DB {crc_db(crc)}, PG_HZMAP, {off & 1}, 2, 1 ; {name} (30000h-3BFFFh)\n")
+    f.write("            DB 0,0,0,0\nZP_TABLE4:\n")        # sound ROMs, 32K each (for the Pi)
+    for i, (name, crc) in enumerate(romdata.SOUND_ROMS):
+        f.write(f"            DB {crc_db(crc)}, PG_SND+{i * 4}, 0, 1, 0 ; {name}\n")
     f.write("            DB 0,0,0,0\n")
     # horizon builder: stage ids, palette patches per stage, first block's file page index
     f.write("HZ_SID      DB " + ",".join(str(s) for s in romdata.STAGE_ORDER) + "\n")
@@ -108,13 +125,16 @@ open(os.path.join(BUILD, "build_id.txt"), "w").write(build_id + "\n")
 # engine-only .nex (no ROM data): releases/NextRun_<build>.nex, and version.txt for the updater
 import struct, zlib  # noqa: E402
 banks = {2: engine[:0x4000], 0: engine[0x4000:0x8000]}
+for k in range(NRS_BANKS):                       # the Pi's sound program (gzipped)
+    banks[NRS_BANK0 + k] = nrs_gz[k * 0x4000:(k + 1) * 0x4000].ljust(0x4000, b"\0")
 hdr = bytearray(512)
 hdr[0:8] = b"NextV1.2"
 hdr[9] = len(banks)
 struct.pack_into("<HH", hdr, 12, 0xC000, 0x8000)
 for bk in banks:
     hdr[18 + bk] = 1
-nex = bytes(hdr) + banks[2] + banks[0]          # file order: 5, 2, 0, ...
+nex = bytes(hdr) + banks[2] + banks[0] + b"".join(
+    banks[k] for k in sorted(banks) if k >= 8)   # file order: 5, 2, 0, 1, 3, 4, 6, 7, 8, ...
 rel = os.path.join(ROOT, "releases")
 os.makedirs(rel, exist_ok=True)
 name = f"NextRun_{build_id}.nex"

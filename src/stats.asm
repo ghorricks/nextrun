@@ -33,6 +33,7 @@ stats_stage:
 
 ; stats_tick: one arcade tick (30 a second)
 stats_tick:
+        call    pi_tick                 ; Pi sound: music requests, engine note
         ; time: one second every 30 ticks, down to 0
         ld      hl, st_tsub
         inc     (hl)

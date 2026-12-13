@@ -106,6 +106,7 @@ ld_mag:
         inc     hl
         ld      a, (hl)                 ; page count
         ld      (ld_count), a
+        ld      (dat_pages), a          ; (the sound ROMs follow them)
 ld_loop:
         ld      a, (ld_page)
         cp      HZ_DIR_PAGE             ; horizon directory: keep it, the blocks load on demand
@@ -340,7 +341,7 @@ msg_one:
         ld      a, 244
         ld      (dt_row), a
         ld      hl, s_clear             ; wipe the band
-        ld      de, 1
+        ld      de, 0
         call    draw_text
         ld      hl, (msg_ptr)           ; x = 160 - 3 * length
         ld      bc, 0
@@ -390,4 +391,4 @@ s_updated   DB "UPDATED - PRESS A KEY, THEN LOAD NEXTRUN.NEX", 0
 s_savednew  DB "SAVED AS NEXTRUN.NEW - PRESS A KEY", 0
 s_updfail   DB "UPDATE FAILED", 0
 s_blank     DB " ", 0
-s_clear     DB "                                                     ", 0
+s_clear     DB "                                        ", 0           ; 40 x 8 = the 320-pixel width

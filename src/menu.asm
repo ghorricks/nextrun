@@ -274,11 +274,12 @@ md_c:
         ld      a, (ay_sel)
         or      a
         ret     z
-        ld      hl, ay_names
+        ld      hl, ay_names-21
+        ld      de, 21
+mn_tn1:
+        add     hl, de
         dec     a
-        jr      z, mn_tn
-        ld      hl, ay_names+21
-mn_tn:
+        jr      nz, mn_tn1
         ld      de, MN_X
         ld      a, MN_Y0+MN_ITEMS*MN_DY+2
         jp      mn_text
@@ -380,12 +381,14 @@ mn_key:
         call    mn_release
 mk_w:
         halt
+        call    pi_menu                 ; Pi sound: tune changes, engine quiet
         call    mn_scan
         or      a
         jr      z, mk_w
         ret
 mn_release:
         halt
+        call    pi_menu
         call    mn_scan
         or      a
         jr      nz, mn_release

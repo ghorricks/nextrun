@@ -33,6 +33,7 @@ class Next:
         self.spr_attr_idx = 0
         self.keys = {}          # row-port high byte -> bits pressed mask
         self.vfs = {}           # virtual SD card: name -> bytes
+        self.uart = None        # the Pi's serial line: an object with tx(byte) and rx (list)
         self.handles = {}
         self.commands = []
         self.dot = lambda cmd: False     # dot command handler (False = failed / offline)
@@ -155,6 +156,9 @@ class Next:
             self.port123b = v
         elif port & 0xFF == 0x6B:
             self.dma_write(v)
+        elif port == 0x133B:
+            if self.uart:
+                self.uart.tx(v)
         elif port == 0x303B:
             self.spr_pat_idx = (v & 0x3F) * 256
             self.spr_attr_idx = (v & 0x7F) * 5
@@ -179,6 +183,10 @@ class Next:
             return self.kempston
         if port == 0x253B:
             return self.nr[self.nr_sel] & 0xFF
+        if port == 0x133B:                  # UART status: bit 0 a byte waiting
+            return 1 if self.uart and self.uart.rx else 0
+        if port == 0x143B:
+            return self.uart.rx.pop(0) if self.uart and self.uart.rx else 0
         return 0xFF
 
 
@@ -349,8 +357,9 @@ class Z80:
                 h = max(m.handles, default=0) + 1
                 m.handles[h] = [name, 0]
                 self.a = h
-            elif self.b & 0x0C:                           # create / truncate for writing
-                vfs[name] = bytearray()
+            elif self.b & 0x0C:                           # 0Ch create/truncate, 04h create new, 08h open always
+                if (self.b & 0x0C) == 0x0C or name not in vfs:
+                    vfs[name] = bytearray()
                 h = max(m.handles, default=0) + 1
                 m.handles[h] = [name, 0]
                 self.a = h

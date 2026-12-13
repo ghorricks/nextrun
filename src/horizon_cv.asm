@@ -52,7 +52,7 @@ hb_stage:
 hb_w:
         ld      (hb_pg), a
         call    out_write_p
-        jr      c, hb_fail
+        jp      c, hb_fail
         ld      a, (hb_pg)
         inc     a
         ld      hl, hb_left
@@ -79,6 +79,22 @@ hb_w:
         cp      15
         jr      nz, hb_stage
         call    hz_font                 ; the arcade's font into the directory page
+        ; the sound ROMs after the blocks (outside the header's count: not loaded
+        ; at start); directory 60h: their file page index and page count
+        NREG    57h, PG_DIR
+        ld      a, (hz_fidx)
+        ld      (0E060h), a
+        ld      a, SND_PAGES
+        ld      (0E061h), a
+        ld      a, PG_SND
+hb_snd:
+        ld      (hb_pg), a
+        call    out_write_p
+        jr      c, hb_fail
+        ld      a, (hb_pg)
+        inc     a
+        cp      PG_SND+SND_PAGES
+        jr      nz, hb_snd
         ; the directory into its page (file page index HZ_FIRST - 1)
         call    map_std
         ld      bc, HZ_DSEEK_HI

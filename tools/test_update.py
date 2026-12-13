@@ -47,12 +47,14 @@ print("1 missing data: stopped at ld_halt" if syms["ld_halt"] <= cpu.pc < syms["
 
 # 2. offline: loads the data and reaches the game loop
 m, cpu = machine({"NEXTRUN.NEX": nex, "NEXTRUN.DAT": dat})
-reached = run(cpu, m, 8_000_000, stop=lambda: cpu.pc == syms["main_loop"])
+reached = run(cpu, m, 60_000_000, stop=lambda: cpu.pc == syms["main_loop"])   # (includes looking for a Pi)
 page = lambda p: m.ram[p * 0x2000:(p + 1) * 0x2000]
 filepg = lambda k: dat[16 + k * 0x2000:16 + (k + 1) * 0x2000]
 same = (all(page(40 + k) == filepg(k) for k in range(6)) and all(page(91 + k) == filepg(51 + k) for k in range(3))
         and all(page(46 + k) == filepg(6 + k) for k in range(3)))   # stage 1 loaded on demand into 46-48
-print(f"2 offline: reached game {reached}, data pages loaded correctly {same}")
+parts = [all(page(40 + k) == filepg(k) for k in range(6)), all(page(91 + k) == filepg(51 + k) for k in range(3)),
+         all(page(46 + k) == filepg(6 + k) for k in range(3))]
+print(f"2 offline: reached game {reached}, data pages loaded correctly {same} {parts}")
 reached = run(cpu, m, 3_000_000, stop=lambda: m.nr[0x12] == 14)
 print(f"   first frame flipped to screen B: {reached}")
 
@@ -67,8 +69,12 @@ def server(cmd):
     url, out = mt.group(1), mt.group(2).upper()
     if url == "/?version":
         m3.vfs[out] = ver.encode()
-    elif url.startswith("/?download=releases/NextRun_999999.99.nex&part=0"):
-        m3.vfs[out] = bytes(newer)
+    elif url.startswith("/?download=releases/NextRun_999999.99.nex&part="):
+        p = int(url.rsplit("=", 1)[1])           # parts of 60928 bytes, as the worker cuts them
+        part = bytes(newer[p * 60928:(p + 1) * 60928])
+        if not part:
+            return False
+        m3.vfs[out] = part
     else:
         return False
     return True
@@ -78,7 +84,7 @@ m3, cpu = machine({"NEXTRUN.NEX": b"old engine", "NEXTRUN.DAT": dat}, dot=server
 run(cpu, m3, 6_000_000, stop=lambda: len(m3.commands) >= 1 and cpu.pc == syms["cu_key"])
 print("3 newer build: waiting at the Y/N prompt" if cpu.pc == syms["cu_key"] else f"3 FAIL pc={cpu.pc:04X}")
 m3.keys[0xDF] = 0x10                      # press Y
-run(cpu, m3, 4_000_000, stop=lambda: getattr(m3, "reset_requested", False) or cpu.pc == syms["du_k1"])
+run(cpu, m3, 12_000_000, stop=lambda: getattr(m3, "reset_requested", False) or cpu.pc == syms["du_k1"])
 m3.keys.clear()                          # let go of Y ...
 run(cpu, m3, 300_000)
 m3.keys[0x7F] = 1                        # ... then press any key

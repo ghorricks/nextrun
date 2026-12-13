@@ -254,4 +254,4 @@ al_i        DB  0
 al_addr     DW  0
 al_len      DW  0
 al_src      DW  0
-ay_names    DS  42
+ay_names    DS  63                      ; 21 each (3 for the Pi's tunes)

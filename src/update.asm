@@ -131,44 +131,183 @@ du_path:
         inc     de
         jr      du_path
 du_pend:
+        ld      (du_cmd), de            ; the command so far: "http ... /?download=<path>"
         inc     hl
-        push    hl
-        ld      hl, s_part0
-        call    str_put
-        ld      hl, s_fnew
-        call    str_put
-        call    cmd_end
-        pop     hl
-        ; size (decimal, < 60928: one part)
-        ld      de, 0
+        ; size (decimal, 24 bits)
+        xor     a
+        ld      (du_size), a
+        ld      (du_size+1), a
+        ld      (du_size+2), a
 du_sz:
         ld      a, (hl)
         sub     '0'
         cp      10
         jr      nc, du_szd
         push    hl
-        ld      h, d
-        ld      l, e
-        add     hl, hl
-        add     hl, hl
+        push    af
+        ld      hl, (du_size)           ; size = size * 10 + digit (24 bits)
+        ld      a, (du_size+2)
+        ld      c, a
+        ld      b, 9
+        ld      de, (du_size)
+        ld      a, (du_size+2)
+du_m10:
         add     hl, de
-        add     hl, hl                  ; *10
+        adc     a, c
+        djnz    du_m10
+        ld      c, a
+        pop     af
         ld      e, a
         ld      d, 0
         add     hl, de
-        ex      de, hl
+        ld      a, c
+        adc     a, 0
+        ld      (du_size), hl
+        ld      (du_size+2), a
         pop     hl
         inc     hl
         jr      du_sz
 du_szd:
-        ld      (du_size), de
-        ld      a, d
-        or      e
+        ld      hl, (du_size)
+        ld      a, (du_size+2)
+        or      h
+        or      l
         jp      z, du_fail
+        ; NEXTRUN.NEW from the parts (60928 bytes each, as the server cuts them)
+        ld      ix, fn_new
+        ld      a, '*'
+        ld      b, 0Eh                  ; write, create or truncate
+        call    rom_in
+        rst     8
+        DB      F_OPEN
+        jp      c, du_fail
+        call    f_close
+        xor     a
+        ld      (du_part), a
+        ld      (du_count), a
+        ld      (du_count+1), a
+        ld      (du_count+2), a
+du_part_l:
+        ld      de, (du_cmd)            ; "&part=n -f NEXTRUN.PRT"
+        ld      hl, s_partq
+        call    str_put
+        ld      a, (du_part)
+        cp      10
+        jr      c, du_p1
+        ld      b, '1'
+        sub     10
+        cp      10
+        jr      c, du_p2
+        ld      b, '2'
+        sub     10
+du_p2:
+        push    af
+        ld      a, b
+        ld      (de), a
+        inc     de
+        pop     af
+du_p1:
+        add     a, '0'
+        ld      (de), a
+        inc     de
+        ld      hl, s_fprt
+        call    str_put
+        call    cmd_end
         ld      hl, NETBUF+256
         call    dot_exec
         jp      c, du_fail
-        ; check: starts with "Next" and is exactly du_size bytes
+        ; append it to NEXTRUN.NEW
+        ld      ix, fn_prt
+        call    f_open_r
+        jp      c, du_fail
+        ld      (fh), a
+        ld      ix, fn_new
+        ld      a, '*'
+        ld      b, 0Ah                  ; write, open always
+        call    rom_in
+        rst     8
+        DB      F_OPEN
+        jp      c, du_badc
+        ld      (du_nfh), a
+        ld      hl, (du_count)
+        ld      a, (du_count+2)
+        ld      c, a
+        ld      b, 0
+        ex      de, hl                  ; BCDE = offset
+        ld      a, (du_nfh)
+        ld      ix, 0
+        ld      l, 0
+        rst     8
+        DB      F_SEEK
+        jr      c, du_badn
+        ld      hl, 0
+        ld      (du_got), hl
+du_cp:
+        ld      a, (fh)
+        ld      ix, NETBUF
+        ld      bc, 256
+        rst     8
+        DB      F_READ
+        jr      c, du_badn
+        ld      a, b
+        or      c
+        jr      z, du_cpd
+        push    bc
+        ld      hl, (du_got)
+        add     hl, bc
+        ld      (du_got), hl
+        ld      hl, (du_count)
+        add     hl, bc
+        ld      (du_count), hl
+        ld      a, (du_count+2)
+        adc     a, 0
+        ld      (du_count+2), a
+        pop     bc
+        ld      a, (du_nfh)
+        ld      ix, NETBUF
+        rst     8
+        DB      F_WRITE
+        jr      c, du_badn
+        jr      du_cp
+du_cpd:
+        ld      a, (du_nfh)
+        call    f_close
+        ld      a, (fh)
+        call    f_close
+        ld      ix, fn_prt
+        call    f_unlink
+        ld      hl, (du_got)
+        ld      a, h
+        or      l
+        jp      z, du_bad               ; an empty part
+        ; more to come?
+        ld      hl, (du_count)
+        ld      de, (du_size)
+        ld      a, (du_count+2)
+        ld      b, a
+        ld      a, (du_size+2)
+        or      a
+        sbc     hl, de
+        ld      c, a
+        ld      a, b
+        sbc     a, c
+        ld      b, a                    ; B:HL = count - size
+        jr      nc, du_all              ; count >= size
+        ld      a, (du_part)
+        inc     a
+        ld      (du_part), a
+        cp      24
+        jp      c, du_part_l
+        jp      du_bad
+du_badn:
+        ld      a, (du_nfh)
+        call    f_close
+        jp      du_badc
+du_all:
+        ld      a, h                    ; exactly the size, and starts with "Next"
+        or      l
+        or      b
+        jp      nz, du_bad
         ld      ix, fn_new
         call    f_open_r
         jp      c, du_fail
@@ -177,41 +316,19 @@ du_szd:
         ld      bc, 4
         rst     8
         DB      F_READ
-        jr      c, du_badc
+        jp      c, du_badc
+        ld      a, (fh)
+        call    f_close
         ld      hl, NETBUF
         ld      de, s_nexmagic
         ld      b, 4
 du_mag:
         ld      a, (de)
         cp      (hl)
-        jr      nz, du_badc
+        jp      nz, du_bad
         inc     hl
         inc     de
         djnz    du_mag
-        ld      hl, 4
-        ld      (du_count), hl
-du_rd:
-        ld      a, (fh)
-        ld      ix, NETBUF
-        ld      bc, 512
-        rst     8
-        DB      F_READ
-        jr      c, du_badc
-        ld      a, b
-        or      c
-        jr      z, du_eof
-        ld      hl, (du_count)
-        add     hl, bc
-        ld      (du_count), hl
-        jr      du_rd
-du_eof:
-        ld      a, (fh)
-        call    f_close
-        ld      hl, (du_count)
-        ld      de, (du_size)
-        or      a
-        sbc     hl, de
-        jr      nz, du_bad
         ; swap: NEXTRUN.NEX -> NEXTRUN.OLD, NEXTRUN.NEW -> NEXTRUN.NEX
         ld      ix, fn_old
         call    f_unlink
@@ -255,8 +372,15 @@ du_fail:
         ld      hl, s_blank
         jp      message
 
-du_size     DW 0
-du_count    DW 0
+du_size     DS 3
+du_count    DS 3
+du_got      DW 0
+du_cmd      DW 0
+du_part     DB 0
+du_nfh      DB 0
+s_partq     DB "&part=", 0
+s_fprt      DB " -f NEXTRUN.PRT", 0
+fn_prt      DB "NEXTRUN.PRT", 0
 
 ; pause: about a second at 28MHz (interrupts are off during start-up, so no HALT)
 pause:

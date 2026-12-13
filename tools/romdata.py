@@ -239,3 +239,23 @@ def read_split(rom0, rom1):
     pa = ROAD_DATA_SPLIT
     lvl["path_bytes"] = bytes(rom1.b[pa:pa + ROAD_END_CPU1 * 4 + 16])
     return lvl
+
+
+# the sound board: Z80 program (with the music data) and the SegaPCM sample ROMs, in the
+# order NEXTRUN.DAT keeps them (32K each); they only go to the Pi Zero's sound program
+SOUND_ROMS = [("epr-10187.88", 0xA10ABAA9), ("opr-10193.66", 0xBCD10DDE),
+              ("opr-10192.67", 0x770F1270), ("opr-10191.68", 0x20A284AB),
+              ("opr-10190.69", 0x7CAB70E2), ("opr-10189.70", 0x01366B54),
+              ("opr-10188.71", 0xBAD30AD9)]
+
+
+def load_sound_roms(path):
+    files = _open_files(path)
+    by_crc = {zlib.crc32(v): v for v in files.values()}
+    out = []
+    for name, crc in SOUND_ROMS:
+        data = files.get(name) or by_crc.get(crc)
+        if data is None or zlib.crc32(data) != crc:
+            raise SystemExit(f"missing or wrong {name}")
+        out.append(data)
+    return out

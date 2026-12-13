@@ -140,6 +140,7 @@ f_old           DB 0
 mn_next         DB 0
 tr_t            DB 0                    ; stage change tick (0 = none)
 route_hist      DS 5
+dat_pages       DB 0                    ; NEXTRUN.DAT's counted pages
 st_score        DS 4                    ; BCD, low byte first
 st_time         DB 0
 st_tsub         DB 0
@@ -277,7 +278,7 @@ no_dma:
         call    load_car                ; car and passenger sprites from NEXTRUN.DAT
         ld      hl, cfg_load            ; settings from NEXTRUN.CFG
         call    b0_call
-        ld      hl, ay_load             ; the 128's music, if NEXTRUN.AY is there
+        ld      hl, snd_init            ; arcade sound on the Pi, else NEXTRUN.AY's music
         call    b0_call
         ld      hl, stats_new           ; score 0, time 75
         call    b0_call
@@ -1021,8 +1022,8 @@ stage_pal:
 ; frame (every 6th 60Hz frame skipped); ay_req starts tune n (1..) or stops it (FFh)
 ay_isr:
         ld      a, (ay_ok)
-        or      a
-        ret     z
+        dec     a                       ; 1: NEXTRUN.AY (2: the Pi plays the music)
+        ret     nz
         ld      a, (ay_req)
         or      a
         jr      z, ai_run
@@ -2126,6 +2127,7 @@ game_hi:
         INCLUDE "stghud.asm"
         INCLUDE "ayload.asm"
         INCLUDE "stats.asm"
+        INCLUDE "pisnd.asm"
 data_end:
         IF      data_end > 0E000h
         .ERROR  bank 0 code and data run into the road code store

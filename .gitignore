@@ -5,3 +5,5 @@ build/
 preview/
 *.zip
 __pycache__/
+nrsound.arm
+pi/nrsound

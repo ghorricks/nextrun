@@ -10,7 +10,7 @@ import struct
 import romdata
 
 PAGE = 0x2000
-DATA_FMT = 9                          # NEXTRUN.DAT format; the engine refuses other versions
+DATA_FMT = 10                         # NEXTRUN.DAT format; the engine refuses other versions
 DATA_FIRST, DATA_LAST = 40, 97
 CAR_PAGE0, CAR_INFO_PAGE = 91, 94
 HEIGHT_PAGE, COLOUR_PAGE, RUNS_PAGE, STAGE_PAGE0 = 40, 42, 44, 46
@@ -138,6 +138,7 @@ def split_pages(rom0, rom1):
     return [bytes(info), bytes(path[:PAGE]), bytes(path[PAGE:])], lvl
 
 
+SND_FIRST_PAGE = None            # set by horizon_pages: the sound ROMs' first page
 HZ_DIR_PAGE = 98                 # horizon directory; stage blocks follow (loaded on demand)
 
 
@@ -158,6 +159,14 @@ def horizon_pages(rom_path, rom0):
         for k in range(0, len(b), PAGE):
             out.append(b[k:k + PAGE])
         idx += len(b) // PAGE
+    # the sound ROMs (for the Pi): after the blocks, outside the header's page count
+    # (not loaded at start); directory 60h: their file page index and page count
+    snd = b"".join(romdata.load_sound_roms(rom_path))
+    d[0x60], d[0x61] = idx, len(snd) // PAGE
+    global SND_FIRST_PAGE
+    SND_FIRST_PAGE = DATA_FIRST + idx
+    for k in range(0, len(snd), PAGE):
+        out.append(snd[k:k + PAGE])
     return [bytes(d)] + out
 
 
@@ -166,7 +175,7 @@ def write_dat(pages, path):
     n = max(pages) - DATA_FIRST + 1
     hdr = bytearray(16)
     hdr[0:5] = b"NRDAT"
-    hdr[5], hdr[6], hdr[7] = DATA_FMT, DATA_FIRST, n
+    hdr[5], hdr[6], hdr[7] = DATA_FMT, DATA_FIRST, (SND_FIRST_PAGE or DATA_FIRST + n) - DATA_FIRST
     with open(path, "wb") as f:
         f.write(hdr)
         for pg in range(DATA_FIRST, DATA_FIRST + n):

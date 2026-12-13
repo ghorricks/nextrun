@@ -321,7 +321,7 @@ next_level:
         call    hz_target
         ld      hl, route_next          ; the route map
         call    b0_call
-        ld      hl, stats_stage         ; the new stage's lap time
+        ld      hl, stats_next          ; checkpoint sound, the new stage's lap time
         call    b0_call
         ld      hl, stage_hud
         jp      b0_call

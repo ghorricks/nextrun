@@ -13,6 +13,8 @@ PG_ROM0     EQU 72
 PG_ROAD     EQU 88
 PG_SPR      EQU 92
 PG_OUT      EQU 33
+PG_SND      EQU 160                     ; sound ROMs while building (28 pages, 2MB)
+SND_PAGES   EQU 28
 DAT_PAGES   EQU 59                      ; written first (header count fixed by hz_build)
 DAT_TOTAL   EQU 125                     ; with the horizon blocks (progress only)
 PG_PATS     EQU 36                      ; car patterns built here (3 pages: 36-38)
@@ -192,6 +194,9 @@ zp_find:
         cp      2
         jr      z, zf_go
         ld      iy, zp_table3
+        cp      3
+        jr      z, zf_go
+        ld      iy, zp_table4           ; pass 4: the sound ROMs
 zf_go:
         ld      a, 1
 zf_l:
@@ -236,7 +241,7 @@ zf_bit  DB      0
 zp_sink:
         ld      a, (zp_pass)
         cp      3
-        jr      z, zs_hz
+        jr      nc, zs_hz               ; passes 3 and 4
         cp      1
         jr      nz, zs_spr
         ld      hl, 0
@@ -500,6 +505,7 @@ spr_hi      DW 0, 0
 zp_table1   EQU ZP_TABLE1
 zp_table2   EQU ZP_TABLE2
 zp_table3   EQU ZP_TABLE3
+zp_table4   EQU ZP_TABLE4
 
 zp_pass     DB 0
 zp_found    DB 0, 0
@@ -713,6 +719,15 @@ hz_pass:
         call    zip_pass
         ld      a, (zp_found)
         cp      0FFh                    ; 8 files
+        ld      hl, s_badzip
+        jp      nz, bdat_failc
+        ld      a, 4                    ; pass 4: the 7 sound ROMs (for the Pi)
+        ld      (zp_pass), a
+        xor     a
+        ld      (zp_found), a
+        call    zip_pass
+        ld      a, (zp_found)
+        cp      7Fh
         ld      hl, s_badzip
         jp      nz, bdat_failc
         call    map_std
