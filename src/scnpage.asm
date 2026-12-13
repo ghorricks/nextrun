@@ -1094,13 +1094,18 @@ so_next:
         inc     (hl)
         jr      so_out
 
-vis_at:                                 ; HL = vis + A * V_LEN (BC kept)
+vis_at:                                 ; HL = vis + A * 22 (V_LEN), BC kept
         ld      l, a
         ld      h, 0
-        push    bc
-        ld      bc, V_LEN
-        call    mul_hl_bc
-        pop     bc
+        add     hl, hl
+        ld      e, l
+        ld      d, h                    ; 2a
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl                  ; 16a
+        add     hl, de
+        add     hl, de
+        add     hl, de                  ; 22a
         ld      de, vis
         add     hl, de
         ret
