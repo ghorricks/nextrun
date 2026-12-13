@@ -232,6 +232,7 @@ st_sig_b    DB  0FFh
 
 ; fps_draw: "nn FPS" in the sky, top middle (F)
 fps_draw:
+        call    dbg_draw
         ld      a, (fps_on)
         or      a
         ret     z
@@ -272,6 +273,39 @@ fd_l:
         djnz    fd_l
         ret
 fps_txt DB      "00 FPS", 0
+
+; dbg_draw: the D key's debug lines (made by the scenery code), screen rows 32-79
+dbg_draw:
+        ld      a, (DBG_ON)
+        or      a
+        ret     z
+        ld      hl, DBG_TXT
+        ld      a, 32
+        ld      b, DBG_LINES
+dbd_l:
+        push    bc
+        push    hl
+        ld      (dt_row), a
+        push    af
+        ld      de, 0
+        call    draw_text
+        pop     af
+        add     a, 8
+        pop     hl
+        ld      de, DBG_W
+        add     hl, de
+        pop     bc
+        djnz    dbd_l
+        NREG    50h, 0FFh
+        ld      hl, (lstate)            ; arcade lines 16-63: sky again next time
+        ld      de, 16
+        add     hl, de
+        ld      b, DBG_LINES*8
+dbd_c:
+        ld      (hl), 0
+        inc     hl
+        djnz    dbd_c
+        ret
 
 ; draw_hud: speed (bottom left), gear (bottom middle), FPS bookkeeping (bank 0)
 draw_hud:

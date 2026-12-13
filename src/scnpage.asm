@@ -42,7 +42,11 @@ V_FL        EQU 12                      ; flags (bit 0: mirrored)
 V_PAT       EQU 13                      ; pattern given (4-bit pattern number), 0 = none
 V_PSL       EQU 14                      ; sprite palette given (6-15)
 V_HS        EQU 15                      ; its first hardware sprite
-V_LEN       EQU 16
+V_TYPE      EQU 16                      ; (for the debug text) type, ROM flags, x/y world
+V_RFL       EQU 17
+V_XW        EQU 18
+V_YW        EQU 20
+V_LEN       EQU 22
 PAT_A       EQU 64                      ; 4-bit patterns 64-95 and 96-127: the two halves
 PAT_HALF    EQU 32                      ; (0-53: the car, 54-61: the passengers)
 NPAL        EQU 10                      ; sprite palettes 6-15
@@ -410,6 +414,14 @@ ss_got:
         ld      (ss_e), hl
         ld      (ss_e+2), a
         call    rd8                     ; +0 flags
+        and     0FBh                    ; bit 2: ours, started at z 1.0400 (first of the pair)
+        ld      c, a
+        ld      a, (ix+O_Z+1)
+        or      a
+        ld      a, c
+        jr      z, ss_fl
+        or      4
+ss_fl:
         ld      (ix+O_FL), a
         call    ss_next
         call    rd8                     ; +1 x (signed byte) << 4
@@ -462,6 +474,21 @@ ss_next:
 ; ---------------------------------------------------------------------------
 ; scn_draw: once a frame, after the road: the visible objects as sprites
 scn_draw:
+        ld      a, 0FDh                 ; D: debug text on / off (new presses)
+        in      a, (0FEh)
+        cpl
+        and     04h
+        ld      hl, dbg_old
+        ld      b, (hl)
+        ld      (hl), a
+        jr      z, sdd_n
+        ld      a, b
+        or      a
+        jr      nz, sdd_n
+        ld      a, (DBG_ON)
+        xor     1
+        ld      (DBG_ON), a
+sdd_n:
         ld      a, (scn_live)
         or      a
         ret     z
@@ -488,6 +515,9 @@ sd_h0:
         ld      (pp), a
         call    sd_collect
         call    sd_sort
+        ld      a, (DBG_ON)
+        or      a
+        call    nz, dbg_text
         call    sd_assign
         call    sd_write
         call    sd_upload
@@ -528,6 +558,22 @@ sc_one_v:
         or      a
         sbc     hl, de
         ret     c                       ; too far to see
+        ; size step from the distance; the first of a pair started 1/64 nearer, so take
+        ; that off here, or the two halves of one thing change size at different times
+        ld      hl, (sd_z16)
+        bit     2, (ix+O_FL)
+        jr      z, sv_tz
+        ld      e, l
+        ld      d, h
+        ld      b, 6
+sv_sh:
+        srl     d
+        rr      e
+        djnz    sv_sh
+        or      a
+        sbc     hl, de
+sv_tz:
+        ld      (sd_tz), hl
         ld      hl, sv_tab
 sv_l:
         ld      e, (hl)
@@ -535,11 +581,13 @@ sv_l:
         ld      d, (hl)
         inc     hl
         push    hl
-        ld      hl, (sd_z16)
+        ld      hl, (sd_tz)
         or      a
         sbc     hl, de
         pop     hl
         jr      c, sv_got
+        inc     hl
+        inc     hl
         inc     hl
         inc     hl
         jr      sv_l
@@ -547,6 +595,11 @@ sv_got:
         ld      a, (hl)                 ; frame 1-4
         inc     hl
         ld      c, (hl)                 ; scale
+        inc     hl
+        ld      e, (hl)                 ; the distance this size is right for: heights
+        inc     hl                      ; above the road use it, so the parts of one
+        ld      d, (hl)                 ; thing (an arch) stay together at every size
+        ld      (sd_zeff), de
         ld      (iy+V_S), c
         ; the frame's index entry: type * 32 + (k - 1) * 8
         dec     a
@@ -622,8 +675,8 @@ sc_s1:
         ld      a, d
         or      e
         jr      z, sc_x
-        ld      bc, (sd_z16)
-        call    smul16                  ; DE:HL = yw * z16
+        ld      bc, (sd_zeff)
+        call    smul16                  ; DE:HL = yw * z16 (for the size drawn)
         ld      hl, (sd_y)
         or      a
         sbc     hl, de
@@ -731,9 +784,20 @@ sc_ayb:
         ld      a, (ix+O_PAL)
         ld      (iy+V_PAL), a
         ld      a, (ix+O_FL)
+        ld      (iy+V_RFL), a
         and     1
         ld      (iy+V_FL), a
         ld      (iy+V_PAT), 0
+        ld      a, (ix+O_TYPE)
+        ld      (iy+V_TYPE), a
+        ld      a, (ix+O_XW)
+        ld      (iy+V_XW), a
+        ld      a, (ix+O_XW+1)
+        ld      (iy+V_XW+1), a
+        ld      a, (ix+O_YW)
+        ld      (iy+V_YW), a
+        ld      a, (ix+O_YW+1)
+        ld      (iy+V_YW+1), a
         ld      de, V_LEN
         add     iy, de
         ld      hl, nvis
@@ -774,19 +838,177 @@ sa_b:
         ld      b, 2
         ret
 
+; dbg_text: DBG_TXT lines for the D key: road position, width, objects seen; then the
+; nearest 5: type, z16, top left x y, world x y, scale, ROM flags (all hex)
+dbg_text:
+        ld      hl, DBG_TXT
+        ld      de, DBG_TXT+1
+        ld      bc, DBG_LINES*DBG_W-1
+        ld      (hl), ' '
+        ldir
+        ld      de, DBG_TXT
+        ld      hl, dt_hdr
+        call    dt_str
+        ld      hl, (road_pos+2)
+        call    hx16
+        inc     de
+        ld      hl, dt_wid
+        call    dt_str
+        ld      hl, (road_width+2)
+        call    hx16
+        inc     de
+        ld      hl, dt_n
+        call    dt_str
+        ld      a, (nvis)
+        call    hx8
+        ld      a, (nvis)               ; nearest = last in order[]
+        ld      c, a
+        ld      b, DBG_LINES-1
+        ld      de, DBG_TXT+DBG_W
+db_o:
+        ld      a, c
+        or      a
+        jp      z, db_end
+        dec     c
+        push    bc
+        push    de
+        ld      hl, order
+        ld      b, 0
+        add     hl, bc
+        ld      a, (hl)
+        ld      l, a
+        ld      h, 0
+        ld      bc, V_LEN
+        call    mul_hl_bc
+        ld      bc, vis
+        add     hl, bc
+        push    hl
+        pop     iy
+        pop     de
+        push    de
+        ld      a, 'T'
+        ld      (de), a
+        inc     de
+        ld      a, (iy+V_TYPE)
+        call    hx8
+        ld      a, 'Z'
+        call    db_sp
+        ld      l, (iy+V_Z)
+        ld      h, (iy+V_Z+1)
+        call    hx16
+        ld      a, 'X'
+        call    db_sp
+        ld      l, (iy+V_X)
+        ld      h, (iy+V_X+1)
+        call    hx16
+        ld      a, 'Y'
+        call    db_sp
+        ld      l, (iy+V_Y)
+        ld      h, (iy+V_Y+1)
+        call    hx16
+        ld      a, 'W'
+        call    db_sp
+        ld      l, (iy+V_XW)
+        ld      h, (iy+V_XW+1)
+        call    hx16
+        ld      a, 'H'
+        call    db_sp
+        ld      l, (iy+V_YW)
+        ld      h, (iy+V_YW+1)
+        call    hx16
+        ld      a, 'S'
+        call    db_sp
+        ld      a, (iy+V_S)
+        call    hx4
+        ld      a, 'F'
+        call    db_sp
+        ld      a, (iy+V_RFL)
+        call    hx8
+        pop     de
+        ld      hl, DBG_W
+        add     hl, de
+        ex      de, hl
+        pop     bc
+        dec     b
+        jp      nz, db_o
+db_end:
+        ld      hl, DBG_TXT+DBG_W-1     ; each line ends with 0
+        ld      de, DBG_W
+        ld      b, DBG_LINES
+db_z:
+        ld      (hl), 0
+        add     hl, de
+        djnz    db_z
+        ret
+db_sp:
+        inc     de
+        ld      (de), a
+        inc     de
+        ret
+dt_str:
+        ld      a, (hl)
+        or      a
+        ret     z
+        ld      (de), a
+        inc     de
+        inc     hl
+        jr      dt_str
+hx16:
+        ld      a, h
+        call    hx8
+        ld      a, l
+hx8:
+        push    af
+        rrca
+        rrca
+        rrca
+        rrca
+        call    hx4
+        pop     af
+hx4:
+        and     0Fh
+        add     a, '0'
+        cp      '9'+1
+        jr      c, hx_s
+        add     a, 7
+hx_s:
+        ld      (de), a
+        inc     de
+        ret
+mul_hl_bc:                              ; HL = L * C (small)
+        ld      a, l
+        ld      hl, 0
+        or      a
+        ret     z
+mh_l:
+        add     hl, bc
+        dec     a
+        jr      nz, mh_l
+        ret
+dt_hdr      DB  "POS ", 0
+dt_wid      DB  "WID ", 0
+dt_n        DB  "OBJ ", 0
+dbg_old     DB  0
+
 ; distance (z16 below) -> frame, scale: SIZE2 at z16 128 is its own size
 sv_tab      DW  24
             DB  4, 0
+            DW  16
             DW  48
             DB  3, 0
+            DW  32
             DW  96
             DB  2, 0
+            DW  64
             DW  192
             DB  1, 0
+            DW  128
             DW  384
             DB  1, 1
-            DW  512
+            DW  256
+            DW  0FFFFh
             DB  1, 2
+            DW  512
 
 ; sd_sort: order[] = vis indices, furthest first
 sd_sort:
@@ -853,13 +1075,13 @@ so_next:
         inc     (hl)
         jr      so_out
 
-vis_at:                                 ; HL = vis + A * 16
+vis_at:                                 ; HL = vis + A * V_LEN (BC kept)
         ld      l, a
         ld      h, 0
-        add     hl, hl
-        add     hl, hl
-        add     hl, hl
-        add     hl, hl
+        push    bc
+        ld      bc, V_LEN
+        call    mul_hl_bc
+        pop     bc
         ld      de, vis
         add     hl, de
         ret
@@ -1450,6 +1672,8 @@ sd_x0       DW  0
 sd_y        DW  0
 sd_dw       DW  0
 sd_dh       DW  0
+sd_tz       DW  0
+sd_zeff     DW  0
 sd_ay       DB  0
 sd_ayy      DB  0
 nvis        DB  0
