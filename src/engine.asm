@@ -349,6 +349,8 @@ isr:
         NREGA   12h
         xor     a
         ld      (flip_req), a
+        ld      hl, (scn_next)          ; the scenery drawn for this picture, from now
+        ld      (scn_show), hl
 isr_nf:
         push    ix
         ld      a, (spr_busy)

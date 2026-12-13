@@ -20,6 +20,8 @@ SCN_SPR     EQU 40                      ; (written by the ISR)
 SCN_BUF_A   EQU 7C00h                   ; sprite attributes: SCN_N x 5 bytes, two buffers
 SCN_BUF_B   EQU 7C78h
 scn_show    EQU 7CF0h                   ; (word) the buffer the ISR shows
+scn_next    EQU 7CF2h                   ; (word) the buffer for the picture being drawn: the
+                                        ; ISR switches to it with the picture (no lead or lag)
 SCN_PAT     EQU 63                      ; marker pattern (8-bit slot 63 = 4-bit pattern 126)
 SCN_PAL     EQU 15                      ; its sprite palette (entry 1: yellow)
 R_SEGTAB    EQU 0E528h                  ; CPU 0: stage table (ROAD_SEG_TABLE)
@@ -39,6 +41,7 @@ O_LEN       EQU 12
 scn_init:
         ld      hl, SCN_BUF_A           ; the ISR shows buffer A (empty) until there's more
         ld      (scn_show), hl
+        ld      (scn_next), hl
         xor     a
         ld      (scn_live), a
         call    scn_clear
@@ -62,16 +65,16 @@ si_row:
         jr      z, si_full
         cp      15
         jr      z, si_full
-        ld      a, 13h                  ; edge, inside
+        ld      a, 10h                  ; edge, inside (0: transparent)
         out     (c), a
-        ld      a, 33h
+        ld      a, 00h
         dec     e
         dec     e
 si_mid:
         out     (c), a
         dec     e
         jr      nz, si_mid
-        ld      a, 31h
+        ld      a, 01h
         out     (c), a
         jr      si_next
 si_full:
@@ -447,7 +450,7 @@ sd_z:
         jr      sd_z
 sd_done:
         ld      hl, (sd_buf)
-        ld      (scn_show), hl
+        ld      (scn_next), hl          ; shown when this picture is (ISR, at the flip)
         ret
 
 sd_one:
