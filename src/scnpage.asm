@@ -1076,6 +1076,10 @@ pl_l:
         ld      (pl_a), hl
         pop     bc
         djnz    pl_l
+        ld      a, 6Dh                  ; colour 10 is the arcade's shadow (it darkens what
+        ld      (pl_buf+20), a          ; is under it): sprites can't, so a dark grey
+        ld      a, 1
+        ld      (pl_buf+21), a
         pop     bc
         NREG    43h, 20h                ; sprites, first palette
         ld      a, b
