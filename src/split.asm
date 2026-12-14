@@ -89,15 +89,40 @@ check_split:
         ld      a, (split_state)
         or      a
         jr      nz, cs_state
-        ; state 0: no split yet. Past the end of the stage?
+        ; state 0: no split yet. The goal's bonus done: a new game
+        ld      a, (bon_st)
+        cp      5
+        jr      nz, cs_bon
+        xor     a
+        ld      (bon_st), a
+        ld      hl, stats_new
+        call    b0_call
+        jp      reload_stage1
+cs_bon:
+        ; near the end of the last stage: the goal (bonus)
+        ld      a, (stage_off)
+        cp      32
+        jr      c, cs_ng
+        ld      a, (bon_st)
+        or      a
+        jr      nz, cs_ng
+        call    pos16
+        ld      de, ROAD_END-80h
+        call    cmps
+        jr      c, cs_ng
+        ld      a, 1
+        ld      (bon_st), a
+cs_ng:
         call    pos16
         ld      de, ROAD_END+1
         call    cmps                    ; pos < ROAD_END + 1 ?
         ret     c
         ld      a, (stage_off)
-        cp      32                      ; rows 0-3 split; the last row goes back to stage 1
+        cp      32                      ; rows 0-3 split; the last row: the goal
         jp      c, init_split1
-        jp      reload_stage1
+        ld      hl, 0                   ; stopped at the end of the road
+        ld      (speed), hl
+        ret
 cs_state:
         cp      2
         jr      nz, cs_3

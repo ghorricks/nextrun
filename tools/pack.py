@@ -10,7 +10,7 @@ import struct
 import romdata
 
 PAGE = 0x2000
-DATA_FMT = 16                         # NEXTRUN.DAT format; the engine refuses other versions
+DATA_FMT = 17                         # NEXTRUN.DAT format; the engine refuses other versions
 DATA_FIRST, DATA_LAST = 40, 97
 CAR_PAGE0, CAR_INFO_PAGE = 91, 94
 HEIGHT_PAGE, COLOUR_PAGE, RUNS_PAGE, STAGE_PAGE0 = 40, 42, 44, 46
@@ -187,7 +187,7 @@ def horizon_pages(rom_path, rom0):
     return [bytes(d)] + out
 
 
-HUD_PAL_ADDR, HUD_MAP_ADDR, HUD_TXT_ADDR = 0x16ED8, 0x8C04, 0xBC3E
+HUD_PAL_ADDR, HUD_MAP_ADDR, HUD_TXT_ADDR, HUD_BON_ADDR = 0x16ED8, 0x8C04, 0xBC3E, 0x9C0C
 
 
 def hud_pages(rom_path, rom0):
@@ -200,6 +200,7 @@ def hud_pages(rom_path, rom0):
         h[0x3000 + 2 * i:0x3002 + 2 * i] = nreg9(romdata.sega_colour(rom0.r16(HUD_PAL_ADDR + 2 * i, False)))
     h[0x3080:0x3100] = rom0.b[HUD_MAP_ADDR:HUD_MAP_ADDR + 0x80]
     h[0x3100:0x31C0] = rom0.b[HUD_TXT_ADDR:HUD_TXT_ADDR + 0xC0]
+    h[0x31C0:0x3240] = rom0.b[HUD_BON_ADDR:HUD_BON_ADDR + 0x80]   # the bonus texts (CPU 0 9C0Ch)
     return bytes(h)
 
 

@@ -1010,7 +1010,7 @@ hc_have:
 
 ; hz_hud: pages PG_HUD-PG_HUD+1: text tiles 0-511's three planes (1000h each), the 8
 ; text palettes as NextReg 44h pairs (3000h), CPU 0 8C04h (80h bytes, 3080h) and
-; BC3Eh (C0h bytes, 3100h)
+; BC3Eh (C0h bytes, 3100h), 9C0Ch (80h bytes, 31C0h)
 hz_hud:
         ld      c, 0                    ; plane p: page PG_PLANE + 8p, its first 1000h
 hh_pl:
@@ -1064,10 +1064,13 @@ hh_pw:
         ld      hl, 0BC3Eh              ; the label blocks
         ld      b, 0C0h
         call    hh_cp
+        ld      hl, 9C0Ch               ; the bonus texts
+        ld      b, 80h
+        call    hh_cp
         NREG    57h, PG_HUD+1
         ld      hl, hh_buf
         ld      de, 0F000h
-        ld      bc, 1C0h
+        ld      bc, 240h
         ldir
         ret
 hh_cp:                                  ; B bytes from CPU 0 0:HL to DE
@@ -1078,7 +1081,7 @@ hh_cp:                                  ; B bytes from CPU 0 0:HL to DE
         inc     hl
         djnz    hh_cp
         ret
-hh_buf      DS  1C0h
+hh_buf      DS  240h
 
 ; hz_font: the arcade's font in the directory page: which of ASCII 32..95 it has (80h),
 ; its two text palettes' colours 1-7 (C0h), 1-bit glyphs (100h, 8 column bytes,

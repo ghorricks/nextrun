@@ -26,14 +26,17 @@ stats_stage:
         ld      (st_ls), a
         ld      (st_lc), a
         ld      (st_lf), a
-        ld      a, 0FFh                 ; both screens: draw it all again
-        ld      (st_sig_a), a
-        ld      (st_sig_b), a
-        jp      hd_inval                ; (the HUD: every cell again in both buffers)
+        ld      hl, HUD_ENTRY+6         ; (the HUD: every cell again in both buffers)
+        jp      hd_call
 
 ; stats_tick: one arcade tick (30 a second)
 stats_tick:
         call    pi_tick                 ; Pi sound: music requests, engine note
+        ld      hl, HUD_ENTRY+9         ; the goal's bonus
+        call    hd_call
+        ld      a, (bon_st)             ; (the time stops at the goal)
+        or      a
+        jr      nz, sk_lap
         ; time: one second every 30 ticks, down to 0
         ld      hl, st_tsub
         inc     (hl)
@@ -144,14 +147,6 @@ td_d:
 st_conv     DW  0000h, 0010h, 0020h, 0030h, 0040h, 0050h, 0060h, 0080h, 0110h, 0150h
             DW  0200h, 0260h, 0330h, 0410h, 0500h, 0600h, 0710h, 0830h, 0960h, 1100h
             DW  1250h
-s_time      DB  "TIME 75", 0
-s_score     DB  "SCORE 00000000", 0
-s_lap       DB  "LAP 0'00", 34, "00", 0
-st_sig_a    DB  0FFh
-st_sig_b    DB  0FFh
-HT_SH       EQU 7+14+11                 ; TIME nn, SCORE ..., LAP m'ss"cc
-ht_sh_a     DS  HT_SH, 0FFh             ; the top band's text last drawn in each buffer
-ht_sh_b     DS  HT_SH, 0FFh
 
 ; fps_draw: "nn FPS" in the sky, top middle (F)
 fps_draw:
@@ -165,7 +160,6 @@ fps_shown:
         ret     z
         ld      a, (fps_disp)
         ret
-fps_txt DB      "00", 0
 
 ; dbg_draw: the D key's debug lines (made by the scenery code), screen rows 32-79
 dbg_draw:
@@ -217,7 +211,8 @@ draw_hud:
         xor     a
         ld      (fps_cnt), a
 dh_same:
-        jp      hud_update              ; the arcade's HUD (hud.asm)
+        ld      hl, HUD_ENTRY+3         ; the arcade's HUD (hudpage.asm)
+        jp      hd_call
 
 
 

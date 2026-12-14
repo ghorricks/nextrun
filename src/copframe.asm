@@ -307,6 +307,18 @@ dr_tr:
         neg
         add     a, TROW
 dr_sy:
+        ld      b, a
+        ld      a, (bon_txt)            ; the goal's bonus text: arcade rows 9-13 (screen
+        or      a                       ; rows 88-127) show Layer 2 rows 17-56
+        ld      a, b
+        jr      z, dr_sb
+        ld      a, (dr_r)
+        sub     88
+        cp      40
+        ld      a, b
+        jr      nc, dr_sb
+        ld      a, 17-88
+dr_sb:
         ld      (des+0), a
         ld      a, (dr_y)               ; fallback: the line's sky colour
         ld      l, a

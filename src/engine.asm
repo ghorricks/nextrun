@@ -140,6 +140,8 @@ scn_fidx        DB 0                    ; CPU 0's E000h-1FFFFh (scenery tables):
 scn_n           DB 0
 hud_fidx        DB 0                    ; the arcade's HUD (2 pages): first file page, count
 hud_n           DB 0
+bon_st          DB 0                    ; goal bonus: 0 off, 1 braking, 2 pause, 3 count, 4 shown, 5 done
+bon_txt         DB 0                    ; its text rows shown (the copper)
 st_score        DS 4                    ; BCD, low byte first
 st_time         DB 0
 st_tsub         DB 0
@@ -287,8 +289,8 @@ no_dma:
         call    b0_call
         ld      hl, cop_init            ; the copper road: its rows in both buffers
         call    b0_call
-        ld      hl, hud_init            ; the arcade's HUD tiles (NEXTRUN.DAT)
-        call    b0_call
+        ld      hl, HUD_ENTRY           ; the arcade's HUD tiles (NEXTRUN.DAT)
+        call    hd_call
         ; game stack and IM2 table in bank 5 (always mapped while playing), clear of the
         ; code: table 7D00-7E00, jump at 7E7E, stack below 8000h
         ld      sp, 8000h
@@ -1187,11 +1189,8 @@ hd_l:
         inc     ix
         ret
 
-hud_kmh  DB      " KMH", 0
 s_bldp   DB      "BUILD "
 hud_fps  DB      " FPS   ", 0
-hud_low  DB      "GEAR LOW ", 0
-hud_high DB      "GEAR HIGH", 0
 
 ; nr_rd: A = the value of NextReg A, with interrupts held off between selecting it
 ; and reading it (the music, played from the interrupt, selects registers too)
@@ -1230,6 +1229,17 @@ b0_call:
         ret
 b0_jp:
         jp      (hl)
+
+; hd_call: call HL in the HUD page (slot 6)
+hd_call:
+        ld      a, 56h
+        call    nr_rd
+        push    af
+        NREG    56h, HUD_PAGE
+        call    b0_jp
+        pop     af
+        NREGA   56h
+        ret
 
 ; sc_call: call HL in the scenery page (slot 6)
 sc_call:
@@ -1458,8 +1468,8 @@ update:
         ld      a, (frames)             ; no catching up for the time in the menu
         ld      (last_frames), a
         call    hud_reset
-        ld      hl, hd_inval            ; the HUD drawn again in both buffers
-        call    b0_call
+        ld      hl, HUD_ENTRY+6         ; the HUD drawn again in both buffers
+        call    hd_call
         ld      a, (mn_next)
         or      a
         jp      nz, next_stage
@@ -1701,6 +1711,12 @@ rc_done:
         bit     1, a
         jr      nz, $+4
         set     7, c
+        ld      a, (bon_st)         ; the goal: no accelerator, the brake on
+        or      a
+        jr      z, rc_st
+        res     0, c
+        set     1, c
+rc_st:
         ld      a, c
         ld      (controls), a
         ret
@@ -2042,7 +2058,6 @@ game_hi:
         INCLUDE "stats.asm"
         INCLUDE "pisnd.asm"
         INCLUDE "copinit.asm"
-        INCLUDE "hud.asm"
 data_end:
         IF      data_end > 0E000h
         .ERROR  bank 0 code and data run into the road code store

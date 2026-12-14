@@ -1,4 +1,19 @@
 ; ---------------------------------------------------------------------------
+; Next-Run: the arcade's HUD and the goal's bonus (its own code page, HUD_PAGE in slot 6
+; via hd_call). Jump table at HUD_ENTRY: +0 init, +3 update, +6 everything again,
+; +9 bonus tick.
+; ---------------------------------------------------------------------------
+        INCLUDE "macros.inc"
+        INCLUDE "scn_shared.inc"
+        INCLUDE "hud_syms.inc"
+
+        ORG     HUD_ENTRY
+        jp      hud_init
+        jp      hud_update
+        jp      hd_inval
+        jp      bon_tick
+
+; ---------------------------------------------------------------------------
 ; Next-Run: the arcade's HUD (bank 0, through b0_call), after CannonBall's OHud.
 ;
 ; The arcade draws its HUD with text-layer tiles (8x8, 3 bit planes, 8 palettes of 8).
@@ -199,7 +214,7 @@ hu_g:
         ; revs from speed and gear (0-20), the bar at row 3 columns 11-20
         call    hu_revs
         ; frames per second (F): row 3 columns 0-1, the font's grey
-        call    fps_shown
+        call    hu_fps
         ld      bc, 0300h               ; (bottom left, before the speed)
         cp      0FEh
         jr      nz, hu_f
@@ -629,6 +644,9 @@ hc_rb:
         ld      e, (hl)
         inc     hl
         ld      d, (hl)
+        ; fall into hc_dw
+; hc_dw: tile word DE at column C, rows (hc_r), background (hc_bg), into the back buffer
+hc_dw:
         ld      a, (back_bank)          ; its 8 columns: page 2 * bank + c / 4, slot 7
         add     a, a
         ld      b, a
@@ -761,6 +779,380 @@ bd_d:
         ld      d, a
         ret
 
+hu_fps:                                 ; A = the frame rate shown, 0FEh when F is off
+        ld      a, (fps_on)
+        or      a
+        ld      a, 0FEh
+        ret     z
+        ld      a, (fps_disp)
+        ret
+
 hud_ok      DB  0
 hud_lbl     DB  0
 hu_seen     DB  0
+
+; ---------------------------------------------------------------------------
+; The bonus at the goal (CannonBall OBonus): the time left (in tenths) counted down,
+; 100,000 points a tenth, the arcade's text on arcade rows 9-13. Those rows are drawn
+; into Layer 2 rows BON_ROW.. of both buffers (above the final stages' low horizons)
+; and the copper shows them there (bon_txt).
+BON_ROW     EQU 17
+HP_BON      EQU 31C0h                   ; the bonus text blocks (CPU 0 9C0Ch)
+
+; bon_tick: one tick (stats_tick)
+bon_tick:
+        ld      a, (bon_st)
+        or      a
+        ret     z
+        dec     a
+        jr      nz, bt_2
+        ; 1: braking to the goal: once stopped, the texts
+        ld      hl, (speed)
+        ld      a, h
+        or      l
+        ret     nz
+        ld      a, (st_time)            ; tenths left
+        ld      l, a
+        ld      h, 0
+        add     hl, hl
+        ld      d, h
+        ld      e, l
+        add     hl, hl
+        add     hl, hl
+        add     hl, de
+        ld      (bon_secs), hl
+        call    bon_map
+        call    bon_text
+        call    bon_digits
+        call    bon_unmap
+        ld      a, 1
+        ld      (bon_txt), a
+        xor     a
+        ld      (bon_cnt), a
+        ld      a, 2
+        ld      (bon_st), a
+        ret
+bt_2:
+        dec     a
+        jr      nz, bt_3
+        ld      hl, bon_cnt             ; 2: a pause, then the count
+        inc     (hl)
+        ld      a, (hl)
+        cp      60
+        ret     c
+        ld      a, 3
+        ld      (bon_st), a
+        ret
+bt_3:
+        dec     a
+        jr      nz, bt_4
+        ld      hl, st_score+2          ; 3: + 100,000 a tenth
+        ld      a, (hl)
+        add     a, 10h
+        daa
+        ld      (hl), a
+        inc     hl
+        ld      a, (hl)
+        adc     a, 0
+        daa
+        ld      (hl), a
+        ld      hl, (bon_secs)
+        ld      a, h
+        or      l
+        jr      z, bt_done
+        dec     hl
+        ld      (bon_secs), hl
+        call    bon_map
+        call    bon_digits
+        jp      bon_unmap
+bt_done:
+        xor     a
+        ld      (bon_cnt), a
+        ld      a, 4
+        ld      (bon_st), a
+        ret
+bt_4:
+        dec     a
+        ret     nz                      ; (5: done; the road code starts a new game)
+        ld      hl, bon_cnt             ; 4: the result shown a while, then cleared
+        inc     (hl)
+        ld      a, (hl)
+        cp      90
+        ret     c
+        call    bon_map
+        ld      b, 0
+btc_r:
+        ld      c, 10
+btc_c:
+        ld      de, 0
+        push    bc
+        call    tx_put
+        pop     bc
+        inc     c
+        ld      a, c
+        cp      35
+        jr      c, btc_c
+        inc     b
+        ld      a, b
+        cp      5
+        jr      c, btc_r
+        call    bon_unmap
+        xor     a
+        ld      (bon_txt), a
+        ld      a, 5
+        ld      (bon_st), a
+        ret
+
+bon_map:
+        NREG    50h, PG_HUDT
+        NREG    51h, PG_HUDT+1
+        ret
+bon_unmap:
+        NREG    50h, 0FFh
+        NREG    51h, 0FFh
+        ret
+
+; bon_text: "BONUS POINTS", ".", "SEC", "x", "PTS" and the big 1000000
+bon_text:
+        ld      hl, HP_BON              ; text block 2: offset, palette, count, characters
+        ld      d, (hl)
+        inc     hl
+        ld      e, (hl)
+        inc     hl
+        call    tx_pos
+        ld      a, (hl)                 ; palette word 80A0h | p << 9 | p >> 7
+        inc     hl
+        ld      d, a
+        add     a, a
+        or      80h
+        ld      (bt2_hi), a
+        ld      a, d
+        rlca
+        and     1
+        or      0A0h
+        ld      (bt2_lo), a
+        ld      a, (hl)
+        inc     hl
+        inc     a
+        ld      (bt2_n), a
+bt2_l:
+        ld      a, (hl)
+        inc     hl
+        push    hl
+        ld      de, 0
+        cp      20h
+        jr      z, bt2_sp
+        sub     41h
+        add     a, a
+        ld      e, a
+        ld      a, (bt2_lo)
+        add     a, e
+        ld      e, a
+        ld      a, (bt2_hi)
+        adc     a, 0
+        ld      d, a
+bt2_sp:
+        push    bc
+        push    de
+        call    tx_put
+        pop     de
+        pop     bc
+        ld      a, d
+        or      e
+        jr      z, bt2_z
+        inc     de
+bt2_z:
+        inc     b
+        call    tx_put
+        dec     b
+        inc     c
+        pop     hl
+        ld      a, (bt2_n)
+        dec     a
+        ld      (bt2_n), a
+        jr      nz, bt2_l
+        ld      hl, HP_BON+10h          ; the text-1 blocks
+        call    bt1
+        ld      hl, HP_BON+1Ah
+        call    bt1
+        ld      hl, HP_BON+28h
+        call    bt1
+        ld      hl, HP_BON+32h
+        call    bt1
+        ld      hl, HP_BON+3Eh          ; the big 100K figure: count, characters, at row 12
+        ld      a, (hl)                 ; column 21 (as OHud::blit_large_digit)
+        inc     a
+        ld      (bt2_n), a
+        inc     hl
+        ld      bc, 0315h
+bt_k:
+        ld      a, (hl)
+        inc     hl
+        push    hl
+        sub     30h
+        add     a, a
+        add     a, 80h
+        ld      e, a
+        ld      d, 8Ch
+        push    bc
+        push    de
+        call    tx_put
+        pop     de
+        pop     bc
+        inc     de
+        inc     b
+        call    tx_put
+        dec     b
+        inc     c
+        pop     hl
+        ld      a, (bt2_n)
+        dec     a
+        ld      (bt2_n), a
+        jr      nz, bt_k
+        ret
+; bt1: a text-1 block at HL (destination long, count word, data word, tiles)
+bt1:
+        inc     hl
+        inc     hl
+        ld      d, (hl)
+        inc     hl
+        ld      e, (hl)
+        inc     hl
+        call    tx_pos
+        inc     hl
+        ld      a, (hl)
+        inc     a
+        ld      (bt2_n), a
+        inc     hl
+        ld      a, (hl)
+        ld      (bt2_hi), a
+        inc     hl
+        inc     hl
+bt1_l:
+        ld      e, (hl)
+        inc     hl
+        ld      a, (bt2_hi)
+        ld      d, a
+        push    hl
+        push    bc
+        call    tx_put
+        pop     bc
+        pop     hl
+        inc     c
+        ld      a, (bt2_n)
+        dec     a
+        ld      (bt2_n), a
+        jr      nz, bt1_l
+        ret
+; tx_pos: text RAM offset DE -> B = row - 9, C = column - 24
+tx_pos:
+        ld      a, e
+        and     7Fh
+        srl     a
+        sub     24
+        ld      c, a
+        ld      a, e
+        rla
+        ld      a, d
+        rla
+        sub     9
+        ld      b, a
+        ret
+
+; bon_digits: the seconds left as big digits at row 12 column 10: tens (or blank),
+; ones, the point (row 13), tenths
+bon_digits:
+        ld      hl, (bon_secs)
+        ld      c, 0
+bd_h:
+        ld      de, -100
+        add     hl, de
+        jr      nc, bd_hd
+        inc     c
+        jr      bd_h
+bd_hd:
+        ld      de, 100
+        add     hl, de
+        ld      a, l
+        push    bc
+        call    bin_dig                 ; E: ones of seconds, D: tenths
+        pop     bc
+        push    de
+        ld      a, c
+        ld      bc, 030Ah
+        or      a
+        ld      de, 8420h               ; (a blank tile)
+        jr      z, bdg_1
+        add     a, a
+        add     a, 80h
+        ld      e, a
+        ld      d, 8Ch
+bdg_1:
+        call    bdg_2r
+        pop     de
+        push    de
+        ld      a, e
+        call    bdg_big
+        ld      de, 8C2Eh               ; the point, lower row
+        inc     b
+        call    tx_put
+        dec     b
+        inc     c
+        pop     de
+        ld      a, d
+        ; fall into bdg_big
+bdg_big:
+        add     a, a
+        add     a, 80h
+        ld      e, a
+        ld      d, 8Ch
+bdg_2r:                                 ; DE at row B, DE (+1 unless blank) below, C + 1
+        push    bc
+        push    de
+        call    tx_put
+        pop     de
+        pop     bc
+        ld      a, e
+        cp      20h
+        jr      z, bdg_s
+        inc     de
+bdg_s:
+        inc     b
+        call    tx_put
+        dec     b
+        inc     c
+        ret
+
+; tx_put: tile word DE at bonus row B (0-4), column C into both buffers now
+tx_put:
+        ld      a, b
+        add     a, a
+        add     a, a
+        add     a, a
+        add     a, BON_ROW
+        ld      (hc_r), a
+        xor     a
+        ld      (hc_bg), a
+        ld      a, (back_bank)
+        push    af
+        push    bc
+        push    de
+        ld      a, L2_BANK_A
+        ld      (back_bank), a
+        call    hc_dw
+        pop     de
+        pop     bc
+        push    bc
+        ld      a, L2_BANK_B
+        ld      (back_bank), a
+        call    hc_dw
+        pop     bc
+        pop     af
+        ld      (back_bank), a
+        ret
+
+bon_cnt     DB  0
+bon_secs    DW  0
+bt2_hi      DB  0
+bt2_lo      DB  0
+bt2_n       DB  0

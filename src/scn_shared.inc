@@ -17,3 +17,5 @@ DBG_W       EQU 41
 DBG_LINES   EQU 6
 TOPBAND     EQU 48                      ; layer 2 palette entry of the top band (red: sprites ran out)
 KNUM        EQU 192                     ; copper road: road and roadside x scaled by KNUM/256
+HUD_PAGE    EQU 213                     ; the HUD's code page (.nex bank 106, after the scenery's), slot 6 via hd_call
+HUD_ENTRY   EQU 0C000h                  ; its jump table: +0 init, +3 update, +6 all again, +9 bonus tick

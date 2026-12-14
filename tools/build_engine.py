@@ -142,6 +142,26 @@ if r.returncode:
 scn = open(scn_bin, "rb").read()
 if len(scn) > 0x2000:
     sys.exit(f"scenery page {len(scn)} bytes (8K)")
+# the HUD page (src/hudpage.asm): the same way, page HUD_PAGE (the scenery bank's second half)
+own = set()
+for f in ("hudpage.asm", "scn_shared.inc", "macros.inc"):
+    for line in open(os.path.join(SRC, f)):
+        m = re.match(r"([A-Za-z_][A-Za-z0-9_]*)\s*(:|\s+EQU\b|\s+DB\b|\s+DW\b|\s+DS\b|\s+MACRO\b)", line)
+        if m:
+            own.add(m.group(1))
+with open(os.path.join(SRC, "hud_syms.inc"), "w") as f:
+    for name, v in syms.items():
+        if name not in own:
+            f.write(f"{name} EQU {v:05X}h\n")
+hud_bin, hud_sym = os.path.join(BUILD, "hudpage.bin"), os.path.join(BUILD, "hudpage.sym")
+r = subprocess.run(["pasmo", "--bin", "hudpage.asm", hud_bin, hud_sym], cwd=SRC, capture_output=True, text=True)
+if r.returncode:
+    sys.exit("hudpage: " + r.stdout + r.stderr)
+hudp = open(hud_bin, "rb").read()
+if len(hudp) > 0x2000:
+    sys.exit(f"HUD page {len(hudp)} bytes (8K)")
+if syms["HUD_PAGE"] != syms["SCN_PAGE"] + 1 or syms["SCN_PAGE"] % 2:
+    sys.exit("HUD_PAGE must be the scenery bank's second half")
 # the horizon builder travels in bank 0 at HZCV_STORE; hz_pass copies it to 6000h
 hz = data[syms["hzcv_lo"] - base:syms["hzcv_hi"] - base]
 if len(hz) > 0x4000:
@@ -154,7 +174,7 @@ open(os.path.join(BUILD, "build_id.txt"), "w").write(build_id + "\n")
 import struct, zlib  # noqa: E402
 banks = {2: engine[:0x4000], 0: engine[0x4000:0x8000]}
 banks[syms["HZCV_PG"] // 2] = hz.ljust(0x4000, b"\0")
-banks[syms["SCN_PAGE"] // 2] = scn.ljust(0x4000, b"\0")           # the scenery page   # the converter's horizon/scenery builder
+banks[syms["SCN_PAGE"] // 2] = scn.ljust(0x2000, b"\0") + hudp.ljust(0x2000, b"\0")           # the scenery page   # the converter's horizon/scenery builder
 for k in range(NRS_BANKS):                       # the Pi's sound program (gzipped)
     banks[NRS_BANK0 + k] = nrs_gz[k * 0x4000:(k + 1) * 0x4000].ljust(0x4000, b"\0")
 hdr = bytearray(512)
