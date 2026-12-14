@@ -91,7 +91,8 @@ pal_build:
         NREG    50h, 0FFh
         ret
 
-; pal_write_cur: entries 1-16 and 32-47 from TR_CUR (page 95 in slot 7). Copper road:
+; pal_write_cur: entries 1-16 from TR_CUR (the ground, 32-47, is the copper's fallback
+; colour now; those entries are the HUD's) (page 95 in slot 7). Copper road:
 ; entry 0 stays transparent and 64-127 hold the road's stripe blocks (cop_frame); the
 ; sky is the copper's fallback colour, read from TR_CUR.
 pal_write_cur:
@@ -101,10 +102,6 @@ pal_write_cur:
         NREG    43h, 10h
         NREG    40h, 1
         ld      hl, TR_CUR+2
-        ld      b, 32
-        call    pw_out
-        NREG    40h, 32
-        ld      hl, TR_CUR+64
         ld      b, 32
         call    pw_out
         pop     af
