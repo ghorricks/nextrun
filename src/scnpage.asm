@@ -236,6 +236,13 @@ sl_l:
         ld      c, a
         and     1
         ld      (ix+O_FL), a            ; mirrored; routine 0
+        pop     de                      ; (B: entries left; 20 and fewer: the crowd, 48-67,
+        push    de                      ; do_sprite_routine 8: zoom 2, half size)
+        ld      a, d
+        cp      21
+        jr      nc, sl_z1
+        set     3, (ix+O_FL)
+sl_z1:
         ld      a, c
         rrca
         rrca
@@ -487,8 +494,16 @@ ss_got:
         ld      (ss_e), hl
         ld      (ss_e+2), a
         call    rd8                     ; +0 flags
-        and     0FBh                    ; bit 2: ours, started at z 1.0400 (first of the pair)
-        ld      c, a
+        and     0F3h                    ; bit 2: ours, started at z 1.0400 (first of the pair)
+        ld      c, a                    ; bit 3: ours, drawn at zoom 2 (half size: routines 8, 13)
+        and     0F0h
+        cp      80h
+        jr      z, ss_z2
+        cp      0D0h
+        jr      nz, ss_z1
+ss_z2:
+        set     3, c
+ss_z1:
         ld      a, (ix+O_Z+1)
         or      a
         ld      a, c
@@ -648,6 +663,11 @@ sv_sh:
         or      a
         sbc     hl, de
 sv_tz:
+        bit     3, (ix+O_FL)            ; zoom 2: half the size for the distance
+        jr      z, sv_tz1
+        srl     h
+        rr      l
+sv_tz1:
         ld      (sd_tz), hl
         ld      hl, sv_tab
 sv_l:
@@ -674,6 +694,11 @@ sv_got:
         ld      e, (hl)                 ; the distance this size is right for: heights
         inc     hl                      ; above the road use it, so the parts of one
         ld      d, (hl)                 ; thing (an arch) stay together at every size
+        bit     3, (ix+O_FL)
+        jr      z, sv_ze
+        sla     e                       ; (zoom 2: heights still at the real distance)
+        rl      d
+sv_ze:
         ld      (sd_zeff), de
         ld      (iy+V_S), c
         ; the frame's index entry: type * 32 + (k - 1) * 8
