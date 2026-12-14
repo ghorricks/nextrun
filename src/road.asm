@@ -221,6 +221,7 @@ s2_ptr  DW      0
 x_due   DB      0                       ; road position moved since the curve was worked out
 x_alt   DB      0
 s2_t    DS      4
+s2_sp   DW      0
 ry_write DB     1                       ; 0: tick without a frame after it (no height writes)
 cpe4    DS      4
 
@@ -1140,37 +1141,51 @@ s2_noclamp:
         ld      (total+2), hl
         jp      s2_after
 s2_write:
+        ; the entries, written going down with PUSH (the stack pointer borrowed, interrupts
+        ; held off meanwhile: at most 512 entries, about 1 ms): total += cpe4 each time
         ld      a, c
         dec     bc
-        inc     b                       ; B = outer count for DJNZ-style loop on BC
+        inc     b                       ; B = outer, C = inner count (as DJNZ on BC)
         ld      c, a
+        push    bc
+        exx
+        pop     bc                      ; the counts in BC'
+        exx
+        push    ix
+        ld      ix, (cpe4+2)            ; the step: high word in IX, low in BC
+        ld      bc, (cpe4)
         ld      hl, (total)
         ld      de, (total+2)
-        exx
-        ld      hl, (s2_ptr)
-        exx
+        ld      a, i                    ; P/V = interrupts on?
+        push    af
+        di
+        ld      (s2_sp), sp
+        ld      sp, (s2_ptr)
 s2_loop:
-        push    bc
-        ld      bc, (cpe4)
         add     hl, bc
-        ex      de, hl
-        ld      bc, (cpe4+2)
-        adc     hl, bc
-        ex      de, hl
-        ld      a, d
-        exx
-        dec     hl
-        ld      (hl), a                 ; high byte first (going down)
-        exx
         ld      a, e
+        adc     a, ixl
+        ld      e, a
+        ld      a, d
+        adc     a, ixh
+        ld      d, a
+        push    de                      ; road_y[]: the total's high word
         exx
-        dec     hl
-        ld      (hl), a
-        exx
-        pop     bc
         dec     c
-        jr      nz, s2_loop
-        djnz    s2_loop
+        jr      nz, s2_cn
+        dec     b
+        jr      z, s2_wend
+s2_cn:
+        exx
+        jp      s2_loop
+s2_wend:
+        exx
+        ld      sp, (s2_sp)
+        pop     af
+        jp      po, s2_di
+        ei
+s2_di:
+        pop     ix
         ld      (total), hl
         ld      (total+2), de
 s2_after:
