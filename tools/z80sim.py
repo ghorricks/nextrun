@@ -703,6 +703,13 @@ class Z80:
                     if self.iff: f |= 0x04
                     self.f = f
                 return
+        if op == 0xA0:            # LDI
+            self.m.wr(self.de(), self.m.rd(self.hl()))
+            self.set_hl((self.hl() + 1) & 0xFFFF)
+            self.set_de((self.de() + 1) & 0xFFFF)
+            self.set_bc((self.bc() - 1) & 0xFFFF)
+            self.f = (self.f & 0xC1) | (0x04 if self.bc() else 0)
+            return
         if op == 0xB0:            # LDIR
             while True:
                 self.m.wr(self.de(), self.m.rd(self.hl()))

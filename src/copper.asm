@@ -22,7 +22,7 @@
 
 COP_PG      EQU 129                     ; list (E000h), row map (F000h), spans (F100h)
 CL_HEAD     EQU 0E000h
-TAILI       EQU 850                     ; the tail's first instruction
+TAILI       EQU 820                     ; the tail's first instruction
 CL_TAIL     EQU 0E000h + 2*TAILI
 CL_LIMIT    EQU CL_TAIL - 40            ; the head stops here (the HUD row always fits)
 RMAPJ       EQU 0F000h                  ; 256: road ROM line -> road row j
@@ -32,6 +32,11 @@ TROW        EQU 16
 BAND_BOT    EQU 128
 ROAD_R0     EQU 128
 NRR         EQU 112
+TM_PG       EQU 14                      ; tilemap: bank 7's first half (page 14), below the
+                                        ; OS's workspace at DB00h: map at 0, tiles at 300h
+TM_TROW     EQU 112                     ; tilemap pixel row 112-119: tile row 14, transparent
+TM_MAXT     EQU 192                     ; tiles that fit before DB00h
+TM_CHK      EQU 0D800h                  ; tile checksums (page COP_PG in slot 6)
 CT_GND      EQU 4400h                   ; this frame's ground colours (8-bit, 16)
 CT_SKY      EQU 4410h                   ; and sky colours (64)
 WAIT_H      EQU 0DAh                    ; WAIT byte 0: 80h + (horizontal 45 << 1): late in the
@@ -373,9 +378,194 @@ cr_sp:
         ld      a, (hl)
         cp      NRR
         jp      nz, cr_row
+        call    tm_build
         NREG    50h, 0FFh
         NREG    51h, 0FFh
         ret
+
+; tm_build: road 1's tilemap from buffer A's road rows: 14 tile rows of 40, each 8x8
+; tile kept once (checksum, then compared). Tile 0: empty. Page 14 in slot 7.
+tm_build:
+        NREG    56h, COP_PG
+        NREG    57h, TM_PG
+        NREG    6Eh, 80h                ; map: bank 7 + 0
+        NREG    6Fh, 83h                ; tiles: bank 7 + 300h
+        NREG    4Ch, 0                  ; pixel 0 transparent
+        NREG    6Ch, 0
+        NREG    2Fh, 0
+        NREG    30h, 0
+        NREG    31h, 0
+        ld      hl, 0E000h              ; map and tile 0: zeros
+        ld      de, 0E001h
+        ld      bc, 300h + 32 - 1
+        ld      (hl), 0
+        ldir
+        ld      hl, 0
+        ld      (TM_CHK), hl
+        ld      a, 1
+        ld      (tb_nt), a
+        xor     a
+        ld      (tb_tr), a
+tb_row:
+        xor     a
+        ld      (tb_cl), a
+tb_col:
+        ; the tile's pixels: columns 8c.., rows ROAD_R0 + 8t.. of buffer A (slot 0)
+        ld      a, (tb_cl)
+        rrca
+        rrca
+        and     3Fh                     ; (8c) >> 5 = c >> 2
+        add     a, 2*L2_BANK_A
+        NREGA   50h
+        ld      a, (tb_cl)
+        and     3
+        add     a, a
+        add     a, a
+        add     a, a                    ; (8c) & 31
+        ld      h, a
+        ld      a, (tb_tr)
+        add     a, a
+        add     a, a
+        add     a, a
+        add     a, ROAD_R0
+        ld      l, a
+        ld      de, tb_buf
+        ld      b, 8                    ; rows
+tb_y:
+        push    bc
+        push    hl
+        ld      b, 4                    ; pixel pairs
+tb_x:
+        ld      a, (hl)
+        add     a, a
+        add     a, a
+        add     a, a
+        add     a, a
+        inc     h
+        or      (hl)
+        inc     h
+        ld      (de), a
+        inc     de
+        djnz    tb_x
+        pop     hl
+        pop     bc
+        inc     l
+        djnz    tb_y
+        ; checksum
+        ld      hl, tb_buf
+        ld      de, 0
+        ld      b, 32
+tb_ck:
+        ld      a, e
+        rlca
+        xor     (hl)
+        ld      e, a
+        ld      a, d
+        add     a, (hl)
+        ld      d, a
+        inc     hl
+        djnz    tb_ck
+        ld      (tb_sum), de
+        ; look for it
+        ld      c, 0
+tb_f:
+        ld      a, (tb_nt)
+        cp      c
+        jr      z, tb_new
+        ld      l, c
+        ld      h, 0
+        add     hl, hl
+        ld      de, TM_CHK
+        add     hl, de
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        ld      hl, (tb_sum)
+        or      a
+        sbc     hl, de
+        jr      nz, tb_fn
+        call    tm_addr                 ; same sum: compare
+        ld      de, tb_buf
+        ld      b, 32
+tb_cmp:
+        ld      a, (de)
+        cp      (hl)
+        jr      nz, tb_fn
+        inc     hl
+        inc     de
+        djnz    tb_cmp
+        ld      a, c
+        jr      tb_put
+tb_fn:
+        inc     c
+        jr      tb_f
+tb_new:
+        xor     a
+        ld      a, (tb_nt)
+        cp      TM_MAXT
+        ld      a, 0
+        jr      nc, tb_put              ; (no room: empty)
+        ld      a, c
+        inc     a
+        ld      (tb_nt), a
+        ld      l, c
+        ld      h, 0
+        add     hl, hl
+        ld      de, TM_CHK
+        add     hl, de
+        ld      de, (tb_sum)
+        ld      (hl), e
+        inc     hl
+        ld      (hl), d
+        call    tm_addr
+        ex      de, hl
+        ld      hl, tb_buf
+        ld      bc, 32
+        ldir
+        ld      a, (tb_nt)
+        dec     a
+tb_put:
+        ld      e, a                    ; map[t * 40 + c]
+        ld      a, (tb_tr)
+        ld      d, a
+        push    de
+        ld      e, 40
+        MULDE
+        ld      a, (tb_cl)
+        add     a, e
+        ld      l, a
+        ld      a, d
+        adc     a, 0E0h
+        ld      h, a
+        pop     de
+        ld      (hl), e
+        ld      hl, tb_cl
+        inc     (hl)
+        ld      a, (hl)
+        cp      40
+        jp      nz, tb_col
+        ld      hl, tb_tr
+        inc     (hl)
+        ld      a, (hl)
+        cp      NRR/8
+        jp      nz, tb_row
+        ret
+tm_addr:                                ; HL = tile C's address (E300h + 32C)
+        ld      l, c
+        ld      h, 0
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        ld      de, 0E300h
+        add     hl, de
+        ret
+tb_nt        DB  0
+tb_tr        DB  0
+tb_cl        DB  0
+tb_sum      DW  0
+tb_buf      DS  32
 
 cr_kx:                                  ; HL = 160 + k(HL - 252)
         ld      de, -252
@@ -383,6 +573,48 @@ cr_kx:                                  ; HL = 160 + k(HL - 252)
         call    kmul
         ld      de, 160
         add     hl, de
+        ret
+
+; tm_pal: the tilemap palette (cop_frame; TR_CUR in slot 7, interrupts off)
+tm_pal:
+        ; tilemap palette: road 1's colours (entries 9-16) for the 4 patterns at 16v + 1
+        NREG    43h, 30h
+        xor     a
+        ld      (cf_ix), a
+        ld      hl, vpat
+cf_tbk:
+        ld      a, (cf_ix)
+        inc     a
+        NREGA   40h
+        ld      c, (hl)
+        push    hl
+        ld      b, 0
+cf_tcl:
+        ld      a, c
+        and     1
+        add     a, b
+        add     a, b
+        add     a, 9                    ; entry 9 + 2k + bit
+        add     a, a
+        ld      l, a
+        ld      h, 0E0h
+        ld      a, (hl)
+        NREGA   44h
+        inc     l
+        ld      a, (hl)
+        NREGA   44h
+        srl     c
+        inc     b
+        ld      a, b
+        cp      4
+        jr      nz, cf_tcl
+        pop     hl
+        inc     hl
+        ld      a, (cf_ix)
+        add     a, 16
+        ld      (cf_ix), a
+        cp      64
+        jr      nz, cf_tbk
         ret
 
 ; cur_line: HL = the video line now (NextReg 1Eh-1Fh)
@@ -408,6 +640,7 @@ cop_on:
         ret
 cop_off:
         NREG    62h, 0
+        NREG    6Bh, 0
         NREG    16h, 0
         NREG    71h, 0
         NREG    17h, 0
@@ -579,3 +812,59 @@ cb_fill:
         out     (6Bh), a
         ret
 
+
+; ---------------------------------------------------------------------------
+; stripe patterns of palette blocks 4-7, and each pattern's block (nearest)
+vpat        DB  0, 12, 15, 3
+vmap        DB  0, 0, 0, 3, 0, 0, 0, 2, 0, 0, 0, 2, 1, 1, 1, 2
+em_regs     DB  17h, 16h, 71h, 70h, 4Ah, 31h, 30h, 2Fh, 6Ch
+cop_ready   DB  0
+top_col     DB  1, 1                    ; the top band's colour (NextReg 44h bytes)
+cop_tot     DW  312
+cl_max      DW  0
+ci_n        DW  0
+cl_ptr      DW  0
+cl_lim      DW  0
+cl_hlen     DB  0
+cl_tlen     DB  0
+cl_hprev    DB  0
+cf_ix       DB  0
+cf_co       DW  0
+cf_inv      DB  0
+cf_rtop     DB  0
+cf_band     DB  0
+cf_ymin     DB  0
+dr_r        DB  0
+dr_y        DB  0
+dr_w0       DB  0
+dr_w1       DB  0
+dr_wf       DB  0
+dr_cb       DB  0
+dr_j        DB  0
+dr_u        DW  0
+dr_lf       DW  0
+dr_rt       DW  0
+em_v        DB  0
+km_s        DB  0
+des         DS  13                      ; (fields: do_row)
+cur         DS  13
+o_y         DB  0                       ; dr_one's results
+o_x         DW  0
+o_c         DB  0, 0
+cf_show0    DB  1
+cf_show1    DB  0
+cf_par0     DW  0                       ; road 0: co, mirrored, rows from, transparent row
+            DB  0, ROAD_R0, TROW
+cf_par1     DW  0                       ; road 1 (the tilemap)
+            DB  0, 0, TM_TROW
+rb_j        DB  0
+rb_k        DB  0
+rb_pg       DB  0
+rb_col      DW  0
+rb_xfp      DW  0
+rb_sl       DW  0
+rb_sr       DW  0
+cb_bya      DB  0FFh                    ; (with cb_bn: one word)
+cb_bn       DB  0
+cb_pa       DB  BAND_BOT, BAND_BOT      ; band rows drawn last time in buffer A: top, bottom
+cb_pb       DB  BAND_BOT, BAND_BOT

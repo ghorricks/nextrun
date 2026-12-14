@@ -83,35 +83,40 @@ cf_cl:
         ld      (cf_ix), a
         cp      128
         jr      nz, cf_blk
+        call    tm_pal
+        NREG    43h, 10h
         ei
-        ; the road shown (one only): the kept one at a split, else the one nearer the car
+        ; road 0 on Layer 2 unless only road 1 is kept; road 1 on the tilemap when it
+        ; is apart from road 0 or kept at a split (modes 1 and 3: mirrored)
+        ld      hl, (co0)
+        ld      (cf_par0), hl
+        ld      hl, (co1)
+        ld      (cf_par1), hl
+        ld      a, (road_ctrl)
+        and     1
+        ld      (cf_par1+2), a
+        ld      a, (road_ctrl)
+        cp      3
+        ld      a, 0
+        jr      z, cf_s0
+        inc     a
+cf_s0:
+        ld      (cf_show0), a
         ld      a, (road_ctrl)
         cp      2
-        jr      z, cf_r0
-        cp      3
-        jr      z, cf_r1
-        ld      hl, (co0)
-        bit     7, h
-        call    nz, neg_hl
-        push    hl
-        ld      hl, (co1)
-        bit     7, h
-        call    nz, neg_hl
-        pop     de
+        ld      a, 0
+        jr      z, cf_s1                ; mode 2: road 0 only
+        ld      a, (road_ctrl)
         or      a
-        sbc     hl, de                  ; |co1| - |co0|
-        jr      nc, cf_r0
-cf_r1:
-        ld      hl, (co1)
-        ld      a, (road_ctrl)          ; modes 1 and 3: road 1 mirrored
-        and     1
-        jr      cf_rs
-cf_r0:
-        ld      hl, (co0)
-        xor     a
-cf_rs:
-        ld      (cf_co), hl
-        ld      (cf_inv), a
+        ld      a, 1
+        jr      nz, cf_s1               ; modes 1, 3: road 1 shown
+        ld      hl, (road_width+2)      ; mode 0: when the roads are apart
+        ld      a, h
+        or      l
+        jr      z, cf_s1
+        ld      a, 1
+cf_s1:
+        ld      (cf_show1), a
         ; the first road line
         ld      hl, LINE_SEL
         ld      b, 0
@@ -147,7 +152,7 @@ cf_ym:
         ; the list
         NREG    57h, COP_PG
         ld      hl, cur
-        ld      b, 7
+        ld      b, 13
 cf_cur:
         ld      (hl), 0FFh
         inc     hl
@@ -244,7 +249,9 @@ cp_n:
         rra
         ret
 
-; do_row: copper entries for screen row A (0, 16-240)
+; do_row: copper entries for screen row A (0, 16-240). des / cur fields: 0 L2 Y, 1-2 L2 X,
+; 3 L2 control (palette offset), 4 fallback, 5 tilemap Y, 6-7 tilemap X, 8 tilemap
+; attribute (palette offset), 9-10 L2 clip x1 x2, 11-12 tilemap clip x1 x2.
 do_row:
         ld      (dr_r), a
         sub     33                      ; WAIT for the line before: (r - 33) mod total
@@ -263,19 +270,25 @@ dr_v:
         ld      (dr_w1), a
         xor     a
         ld      (dr_wf), a
-        ; defaults: no X scroll, palette offset 0, no clip
+        ; defaults: no L2 X scroll, palette offset 0, no clip; the tilemap as it is
+        ; (outside the road lines its clip window hides it)
+        ld      hl, cur+5
+        ld      de, des+5
+        ld      bc, 8
+        ldir
+        xor     a
         ld      (des+1), a
         ld      (des+2), a
-        ld      (des+5), a
+        ld      (des+9), a
         ld      a, 10h
         ld      (des+3), a
         ld      a, 159
-        ld      (des+6), a
+        ld      (des+10), a
         ld      a, (dr_r)
         or      a
-        jr      z, dr_hud
+        jp      z, dr_hud
         cp      240
-        jr      nc, dr_hud
+        jp      nc, dr_hud
         sub     16
         ld      (dr_y), a
         ld      l, a
@@ -326,7 +339,48 @@ dr_hud:
         ld      (des+4), a
         ld      a, (dr_r)
         or      a
-        jp      z, emit                 ; row 0: the border colour kept
+        jp      nz, dr_hb
+        ; row 0 (the tail's first): the tilemap on or off for this picture, and its
+        ; clip window's rows: the road's
+        call    em_wait
+        ld      a, 6Bh
+        call    em_put
+        ld      a, (cf_show1)
+        or      a
+        ld      a, 20h                  ; off (40x32, no attributes)
+        jr      z, dr_t0
+        ld      a, 0A0h                 ; on
+dr_t0:
+        call    em_put
+        ld      a, 1Ch
+        call    em_put
+        ld      a, 8
+        call    em_put
+        ld      a, 1Bh
+        call    em_put
+        xor     a
+        ld      (cur+11), a
+        call    em_put
+        ld      a, 1Bh
+        call    em_put
+        ld      a, 159
+        ld      (cur+12), a
+        call    em_put
+        ld      a, 1Bh
+        call    em_put
+        ld      a, (cf_rtop)
+        add     a, 16
+        call    em_put
+        ld      a, 1Bh
+        call    em_put
+        ld      a, 239
+        call    em_put
+        ld      hl, cur+11
+        ld      de, des+11
+        ldi
+        ldi
+        jp      emit
+dr_hb:
         ld      a, 01h                  ; below the picture: the bands' dark blue
         ld      (des+4), a
         jp      emit
@@ -345,9 +399,78 @@ dr_road:
         ld      h, RMAPJ/256
         ld      a, (hl)
         ld      (dr_j), a
-        ld      a, (cf_inv)
+        ; colours: L2 palette block 4 + stripe pattern, tilemap offset the pattern;
+        ; fallback = ground
+        ld      a, (dr_cb)
+        and     0Fh
+        ld      e, a
+        ld      d, 0
+        ld      hl, vmap
+        add     hl, de
+        ld      a, (hl)
+        ld      b, a
+        add     a, 14h
+        ld      (des+3), a
+        ld      a, b
+        add     a, a
+        add     a, a
+        add     a, a
+        add     a, a
+        ld      (des+8), a
+        ld      a, (dr_cb)
+        rrca
+        rrca
+        rrca
+        rrca
+        and     0Fh
+        ld      l, a
+        ld      h, CT_GND/256
+        ld      a, (hl)
+        ld      (des+4), a
+        ; road 0 on Layer 2
+        ld      a, (cf_show0)
+        or      a
+        jr      z, dr_n0
+        ld      ix, cf_par0
+        call    dr_one
+        ld      hl, o_y
+        ld      de, des+0
+        ldi
+        ldi
+        ldi
+        ld      de, des+9
+        ldi
+        ldi
+        jr      dr_1
+dr_n0:
+        ld      a, (dr_r)
+        neg
+        add     a, TROW
+        ld      (des+0), a
+dr_1:
+        ; road 1 on the tilemap
+        ld      a, (cf_show1)
+        or      a
+        jp      z, emit
+        ld      ix, cf_par1
+        call    dr_one
+        ld      hl, o_y
+        ld      de, des+5
+        ldi
+        ldi
+        ldi
+        ld      de, des+11
+        ldi
+        ldi
+        jp      emit
+
+; dr_one: road IX (+0 co, +2 mirrored, +3 its rows' first, +4 its transparent row) on
+; this line: o_y (row scroll), o_x (X scroll), o_c (clip x1, x2)
+dr_one:
+        ld      a, (ix+2)
         ld      (hs_inv), a
-        ld      de, (cf_co)
+        ld      e, (ix+0)
+        ld      d, (ix+1)
         call    hscroll
         call    kmul                    ; u = k * h: the road centre's offset
         ld      (dr_u), hl
@@ -364,30 +487,11 @@ dr_xp:
         sbc     hl, de
         jr      nc, dr_xp
         add     hl, de
-        ld      a, l
-        ld      (des+1), a
-        ld      a, h
-        ld      (des+2), a
-        ; colours: palette block 4 + stripe pattern, fallback = ground
-        ld      a, (dr_cb)
-        and     0Fh
-        ld      e, a
-        ld      d, 0
-        ld      hl, vmap
-        add     hl, de
-        ld      a, (hl)
-        add     a, 14h
-        ld      (des+3), a
-        ld      a, (dr_cb)
-        rrca
-        rrca
-        rrca
-        rrca
-        and     0Fh
-        ld      l, a
-        ld      h, CT_GND/256
-        ld      a, (hl)
-        ld      (des+4), a
+        ld      (o_x), hl
+        xor     a
+        ld      (o_c), a
+        ld      a, 159
+        ld      (o_c+1), a
         ; span [sl + u, sr + u)
         ld      a, (dr_j)
         ld      l, a
@@ -407,7 +511,7 @@ dr_xp:
         ld      l, c
         or      a
         sbc     hl, de
-        jr      z, dr_off               ; no road on this row
+        jr      z, do_off               ; no road on this row
         ld      hl, (dr_u)
         add     hl, de
         ld      (dr_lf), hl             ; left
@@ -416,53 +520,52 @@ dr_xp:
         ld      (dr_rt), hl             ; right
         dec     hl
         bit     7, h
-        jr      nz, dr_off              ; right <= 0
+        jr      nz, do_off              ; right <= 0
         ld      hl, (dr_lf)
         ld      de, 320
         call    cmps
-        jr      nc, dr_off              ; left >= 320
-        ; the row
-        ld      a, (dr_j)
-        add     a, ROAD_R0
+        jr      nc, do_off              ; left >= 320
+        ld      a, (dr_j)               ; the row
+        add     a, (ix+3)
         ld      hl, dr_r
         sub     (hl)
-        ld      (des+0), a
+        ld      (o_y), a
         ; clip only when an edge is off the screen
         ld      hl, (dr_lf)
         bit     7, h
-        jr      nz, dr_cl
+        jr      nz, do_cl
         ld      hl, (dr_rt)
         ld      de, 321
         call    cmps
-        jp      c, emit
-dr_cl:
+        ret     c
+do_cl:
         ld      hl, (dr_lf)             ; x1 = max(left, 0) / 2
         bit     7, h
-        jr      z, dr_c1
+        jr      z, do_c1
         ld      hl, 0
-dr_c1:
+do_c1:
         srl     h
         rr      l
         ld      a, l
-        ld      (des+5), a
+        ld      (o_c), a
         ld      hl, (dr_rt)             ; x2 = (min(right, 320) - 1) / 2
         ld      de, 320
         call    cmps
-        jr      c, dr_c2
+        jr      c, do_c2
         ex      de, hl
-dr_c2:
+do_c2:
         dec     hl
         srl     h
         rr      l
         ld      a, l
-        ld      (des+6), a
-        jp      emit
-dr_off:
-        ld      a, (dr_r)               ; road off the screen: only the ground
+        ld      (o_c+1), a
+        ret
+do_off:
+        ld      a, (dr_r)               ; off the screen: the transparent row
         neg
-        add     a, TROW
-        ld      (des+0), a
-        ; fall into emit
+        add     a, (ix+4)
+        ld      (o_y), a
+        ret
 
 ; emit: the changes from cur to des after this row's WAIT
 emit:
@@ -497,27 +600,46 @@ em_lp:
 em_nx:
         inc     c
         ld      a, c
-        cp      5
+        cp      9
         jr      nz, em_lp
-        ld      hl, (des+5)
-        ld      de, (cur+5)
-        or      a
-        sbc     hl, de
+        ld      hl, des+9
+        ld      de, cur+9
+        ld      bc, 0118h               ; Layer 2: clip reset bit 0, register 18h
+        call    em_clip
+        ld      hl, des+11
+        ld      de, cur+11
+        ld      bc, 081Bh               ; tilemap: bit 3, register 1Bh
+em_clip:
+        ld      a, (de)
+        cp      (hl)
+        jr      nz, ec_ch
+        inc     hl
+        inc     de
+        ld      a, (de)
+        cp      (hl)
         ret     z
-        ld      hl, (des+5)
-        ld      (cur+5), hl
+        dec     hl
+        dec     de
+ec_ch:
+        push    bc
+        ldi                             ; cur = des
+        ldi
+        pop     bc
+        dec     hl
+        dec     hl
         call    em_wait
         ld      a, 1Ch
         call    em_put
-        ld      a, 1
+        ld      a, b
         call    em_put
-        ld      a, 18h
+        ld      a, c
         call    em_put
-        ld      a, (des+5)
+        ld      a, (hl)
         call    em_put
-        ld      a, 18h
+        inc     hl
+        ld      a, c
         call    em_put
-        ld      a, (des+6)
+        ld      a, (hl)
         ; fall into em_put
 em_put:
         push    hl
@@ -562,49 +684,3 @@ kmul:
         ret     z
         jp      neg_hl
 
-; ---------------------------------------------------------------------------
-; stripe patterns of palette blocks 4-7, and each pattern's block (nearest)
-vpat        DB  0, 12, 15, 3
-vmap        DB  0, 0, 0, 3, 0, 0, 0, 2, 0, 0, 0, 2, 1, 1, 1, 2
-em_regs     DB  17h, 16h, 71h, 70h, 4Ah
-cop_ready   DB  0
-top_col     DB  1, 1                    ; the top band's colour (NextReg 44h bytes)
-cop_tot     DW  312
-cl_max      DW  0
-ci_n        DW  0
-cl_ptr      DW  0
-cl_lim      DW  0
-cl_hlen     DB  0
-cl_tlen     DB  0
-cl_hprev    DB  0
-cf_ix       DB  0
-cf_co       DW  0
-cf_inv      DB  0
-cf_rtop     DB  0
-cf_band     DB  0
-cf_ymin     DB  0
-dr_r        DB  0
-dr_y        DB  0
-dr_w0       DB  0
-dr_w1       DB  0
-dr_wf       DB  0
-dr_cb       DB  0
-dr_j        DB  0
-dr_u        DW  0
-dr_lf       DW  0
-dr_rt       DW  0
-em_v        DB  0
-km_s        DB  0
-des         DS  7                       ; Y, X lo, X hi, Layer 2 control, fallback, clip x1, x2
-cur         DS  7
-rb_j        DB  0
-rb_k        DB  0
-rb_pg       DB  0
-rb_col      DW  0
-rb_xfp      DW  0
-rb_sl       DW  0
-rb_sr       DW  0
-cb_bya      DB  0FFh                    ; (with cb_bn: one word)
-cb_bn       DB  0
-cb_pa       DB  BAND_BOT, BAND_BOT      ; band rows drawn last time in buffer A: top, bottom
-cb_pb       DB  BAND_BOT, BAND_BOT
