@@ -15,6 +15,7 @@ MN_YELLOW   EQU 17
 
 ; menu_main: draw over the shown screen, run until RESUME / BREAK, save if changed
 menu_main:
+        call    cop_off                 ; plain Layer 2 while the menu shows
         ld      a, (back_bank)          ; the shown screen is the other bank
         cp      L2_BANK_A
         ld      a, L2_BANK_A
@@ -97,6 +98,8 @@ mm_exit:
         xor     a
         ld      (dt_bgin), a
         call    mn_release
+        call    cop_rows                ; the menu drew over road rows: made again
+        call    cop_on
         NREG    50h, 0FFh
         ld      a, 4                    ; the HUD's text row
         ld      (dt_row), a

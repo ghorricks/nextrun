@@ -16,3 +16,4 @@ DBG_TXT     EQU 5E10h                   ; its lines: DBG_LINES of DBG_W bytes (4
 DBG_W       EQU 41
 DBG_LINES   EQU 6
 TOPBAND     EQU 48                      ; layer 2 palette entry of the top band (red: sprites ran out)
+KNUM        EQU 166                     ; copper road: road and roadside x scaled by KNUM/256

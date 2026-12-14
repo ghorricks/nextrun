@@ -182,6 +182,11 @@ class Next:
         if port & 0xFF == 0x1F:
             return self.kempston
         if port == 0x253B:
+            if self.nr_sel in (0x1E, 0x1F):     # video line: one more each read of 1Fh
+                if self.nr_sel == 0x1F:
+                    self.fake_line = (getattr(self, "fake_line", 0) + 1) % 312
+                    return self.fake_line & 0xFF
+                return (getattr(self, "fake_line", 0) + 1) % 312 >> 8
             return self.nr[self.nr_sel] & 0xFF
         if port == 0x133B:                  # UART status: bit 0 a byte waiting
             return 1 if self.uart and self.uart.rx else 0
@@ -633,6 +638,10 @@ class Z80:
             return
         if op == 0x92:
             self.m.nextreg(self.fetch(), self.a)
+            return
+        if op == 0x90:                      # OUTINB: out (c), (hl); hl + 1
+            self.m.out(self.bc(), self.m.rd(self.hl()))
+            self.set_hl((self.hl() + 1) & 0xFFFF)
             return
         if op == 0x30:
             self.set_de(self.d * self.e)

@@ -283,8 +283,7 @@ no_dma:
         call    b0_call
         ld      hl, stats_new           ; score 0, time 75
         call    b0_call
-        call    build_images            ; road line images for the blitter
-        call    build_masks             ; and which runs the overlap layers fill
+        call    cop_init                ; the copper road: its rows in both buffers
         ; game stack and IM2 table in bank 5 (always mapped while playing), clear of the
         ; code: table 7D00-7E00, jump at 7E7E, stack below 8000h
         ld      sp, 8000h
@@ -346,6 +345,7 @@ isr:
         or      a
         jr      z, isr_nf
         NREGA   12h
+        call    cop_isr                 ; and the copper list for it
         xor     a
         ld      (flip_req), a
         ld      hl, (scn_next)          ; the scenery drawn for this picture, from now
@@ -1984,9 +1984,8 @@ or_yes:
         INCLUDE "system.asm"
         INCLUDE "inflate.asm"
         INCLUDE "convert.asm"
-        INCLUDE "merge.asm"
         INCLUDE "split.asm"
-        INCLUDE "images.asm"
+        INCLUDE "copper.asm"
         INCLUDE "horizon.asm"
 
 code_end:
@@ -2029,6 +2028,7 @@ game_lo:
         INCLUDE "road.asm"
         INCLUDE "render.asm"
         INCLUDE "steer.asm"
+        INCLUDE "copframe.asm"
 game_hi:
         IF      game_hi > 5B00h
         .ERROR  game code too large for 4600h-5AFFh

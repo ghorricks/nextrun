@@ -295,10 +295,10 @@ ht_inc:
 hz_draw:
         ld      a, (hz_on)
         or      a
-        ret     z
+        jp      z, cb_none
         ld      a, (hz_user)            ; switched off in the menu
         or      a
-        ret     z
+        jp      z, cb_none
         ; first road line
         ld      hl, LINE_SEL
         ld      b, 0
@@ -327,10 +327,19 @@ hd_pan:
         ld      ix, hz_bg
         call    pan_view
 hd_go:
+        ld      a, 0FFh                 ; (nothing drawn yet)
+        ld      (cb_ya), a
+        ld      a, 03h                  ; the back layer: a plain copy (empty pixels: 0,
+        ld      (hb_mode+1), a          ; transparent), so no sky has to be under it
         ld      ix, hz_bg
         call    hz_layer
+        ld      hl, (cb_ya)
+        ld      (cb_bya), hl
+        ld      a, 07h                  ; the front layer: transparent over it
+        ld      (hb_mode+1), a
         ld      ix, hz_fg
-        jp      hz_layer
+        call    hz_layer
+        jp      cop_band
 
 ; hz_views: each layer's window and page pair from the scroll (normal play)
 hz_views:
@@ -423,9 +432,10 @@ hz_layer:
         or      a
         sbc     hl, de
         ld      (hl_top), hl
-        bit     7, h
-        jr      z, hl_t0
-        ld      hl, 0
+        ld      de, (hz_ymin)           ; no higher than the band's first row
+        call    cmps
+        jr      nc, hl_t0
+        ex      de, hl
 hl_t0:
         ld      (hl_ya), hl
         pop     hl
@@ -446,6 +456,10 @@ hl_b0:
         ret     nz
         ld      a, l
         ld      (hl_cnt), a
+        ld      (cb_n), a
+        ld      a, e
+        ld      (cb_ya), a
+        ld      a, l
         ; sky lines here must be redrawn next time in this buffer
         ld      hl, (lstate)
         add     hl, de
@@ -528,8 +542,9 @@ hb_1:
         ld      a, e
         adc     a, (ix+9)
         ld      e, a
-        ld      a, 0DFh                 ; physical, 2D, transparent
+        ld      a, 0DFh                 ; physical, 2D, transparent (or plain: hb_mode)
         out     (6Bh), a
+hb_mode:
         ld      a, 07h
         out     (6Bh), a
         ld      a, 0E7h
@@ -558,7 +573,8 @@ hb_1:
         ld      a, 0ADh
         out     (6Bh), a
         ld      a, (hl_ya)
-        add     a, 16
+hb_adj:
+        add     a, 16                   ; (the band's offset: cop_frame)
         out     (6Bh), a
         ld      a, l
         out     (6Bh), a
@@ -930,6 +946,9 @@ ht_y    DW      0
 ht_ygt  DB      0
 ht_t    DW      0
 hd_road DB      0
+hz_ymin DW      0
+cb_ya   DB      0FFh
+cb_n    DB      0
 hl_top  DW      0
 hl_ya   DW      0
 hl_cnt  DB      0

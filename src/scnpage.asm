@@ -860,6 +860,7 @@ sc_xr:
         add     hl, de
         ld      de, (sd_x0)
         add     hl, de
+        call    kmul                    ; as narrow as the copper road
         ld      de, 160
         add     hl, de
         ; top left from the anchor (OLevelObjs::setup_sprite_routine): routine 3 from
