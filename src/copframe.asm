@@ -315,9 +315,17 @@ dr_sy:
         ld      a, (dr_r)
         sub     88
         cp      40
+        ld      a, 17-88
+        jr      c, dr_sb
+        ld      a, (dr_r)               ; other sky lines that would show those rows:
+        add     a, b                    ; the transparent row
+        sub     17
+        cp      40
         ld      a, b
         jr      nc, dr_sb
-        ld      a, 17-88
+        ld      a, (dr_r)
+        neg
+        add     a, TROW
 dr_sb:
         ld      (des+0), a
         ld      a, (dr_y)               ; fallback: the line's sky colour
