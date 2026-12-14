@@ -137,7 +137,7 @@ def car_pages(rom_path, rom0):
 
 
 # --- roadside scenery: NEXTRUN.SPR -------------------------------------------------
-SPR_FMT = 1
+SPR_FMT = 2
 SPR_OUT_PAGES = 35                  # pattern pages the converter has room for (64 patterns each)
 R_SEGTAB, R_MASTER, R_TYPES = 0xE528, 0x1A43C, 0x11ED2
 
@@ -176,6 +176,84 @@ def scenery_types(rom0):
     return sorted(used)
 
 
+R_TPROPS = 0x4CFA                                  # traffic properties: 20 entries of 8 bytes
+R_TDATA = 0x5424                                   # traffic pictures: kind * 32 + angle * 4 (+16 uphill)
+T_SIZES = (256, 203, 161, 128, 102, 81, 64, 51, 40, 32, 25, 20)   # x 1/256: 3 sizes a halving
+
+
+def traffic_pictures(rom0):
+    """The traffic pictures in order (frame table addresses) and the map: kind * 8 + uphill * 4
+    + angle (1-3) -> picture number."""
+    kinds = sorted(set(rom0.r8(R_TPROPS + i * 8 + 7) for i in range(0x14)))
+    pics, tmap = [], {}
+    for tt in kinds:
+        for inc in (0, 1):
+            for f in (1, 2, 3):
+                a = rom0.r32(R_TDATA + (tt << 5) + (f << 2) + inc * 16)
+                if a not in pics:
+                    pics.append(a)
+                tmap[tt * 8 + inc * 4 + f] = pics.index(a)
+    return pics, tmap
+
+
+def traffic_size(rom0, fr, m):
+    """Size m (x 1/256 of the biggest frame's rows): the source frame k (the smallest at least
+    that tall), the target rows and the sampling step (8.8)."""
+    h0 = rom0.r8(fr + 3) + 1
+    h = h0 if m == 256 else max(1, (h0 * m + 128) >> 8)
+    k = 0
+    for kk in range(4, -1, -1):
+        if rom0.r8(fr + kk * 10 + 3) + 1 >= h:
+            k = kk
+            break
+    hk = rom0.r8(fr + k * 10 + 3) + 1
+    step = (hk << 8) // h
+    return k, h, step
+
+
+def traffic_scaled(rows, step):
+    """Nearest-pixel sampling of rows (as decoded) at step (8.8): samples while in the frame."""
+    hk, wk = len(rows), len(rows[0])
+    out = []
+    ay = step >> 1
+    while (ay >> 8) < hk:
+        src = rows[ay >> 8]
+        line = []
+        ax = step >> 1
+        while (ax >> 8) < wk:
+            line.append(src[ax >> 8])
+            ax += step
+        out.append(line)
+        ay += step
+    return len(out[0]), out
+
+
+def traffic_section(rom0, words):
+    """The traffic index page and patterns: picture p, size i at p * 96 + i * 8: first pattern
+    (LE word), tiles across, tiles down, width, rows; the map (kind * 8 + uphill * 4 + angle)
+    at 1800h. Sizes made half 0 first (as the converter), pictures and sizes in order."""
+    pics, tmap = traffic_pictures(rom0)
+    idx = bytearray(0x2000)
+    for i in range(256):
+        idx[0x1800 + i] = 0xFF
+    for key, p in tmap.items():
+        idx[0x1800 + key] = p
+    pats = []
+    for half in (0, 1):
+        for p, fr in enumerate(pics):
+            for i, m in enumerate(T_SIZES):
+                k, h, step = traffic_size(rom0, fr, m)
+                fa = fr + k * 10
+                if (rom0.r8(fa + 7) >> 1) & 1 != half:
+                    continue
+                wk, hk1, rows = decode_frame(rom0, words, fa)
+                w, out = traffic_scaled(rows, step)
+                tw, th, pp = to_patterns(w, len(out), out)
+                struct.pack_into("<HBBBB", idx, p * 96 + i * 8, len(pats), tw, th, w, len(out))
+                pats += pp
+    return idx, pats
+
+
 def spr_file(rom_path, rom0):
     """NEXTRUN.SPR: 16-byte header, an index page, then 4-bit patterns. Index: type t,
     frame k (1-4: the four smaller sizes) at t * 32 + (k - 1) * 8: first pattern (LE word),
@@ -203,8 +281,11 @@ def spr_file(rom_path, rom0):
                 struct.pack_into("<HBBBBB", idx, t * 32 + (k - 1) * 8, len(pats), tw, th, w, h + 1, h0)
                 pats += p
     npg = (len(pats) + 63) // 64
+    tidx, tpats = traffic_section(rom0, words)
+    tpg = (len(tpats) + 63) // 64
     hdr = bytearray(16)
     hdr[0:5] = b"NRSPR"
-    hdr[5], hdr[6] = SPR_FMT, npg
+    hdr[5], hdr[6], hdr[7] = SPR_FMT, npg, tpg
     body = b"".join(pats).ljust(npg * 0x2000, b"\0")
-    return bytes(hdr) + bytes(idx) + body
+    tbody = b"".join(tpats).ljust(tpg * 0x2000, b"\0")
+    return bytes(hdr) + bytes(idx) + body + bytes(tidx) + tbody
