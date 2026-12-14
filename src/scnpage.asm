@@ -21,7 +21,9 @@
 R_SEGTAB    EQU 0E528h                  ; CPU 0: stage table (ROAD_SEG_TABLE)
 R_MASTER    EQU 0A43Ch                  ; 1A43Ch: scenery pattern table (SPRITE_MASTER_TABLE)
 R_SPAL      EQU 4ED8h                   ; 14ED8h: sprite palettes, 32 bytes each
-SCN_OBJ     EQU 110                     ; scenery objects at once (the arcade has 79)
+SCN_OBJ     EQU 110
+SCN_SIGNS_ONLY EQU 1                    ; 1: roadside scenery parked, only the signs (turn
+                                        ; signs, the split sign); 0: all, thinned to budget                     ; scenery objects at once (the arcade has 79)
 O_Z         EQU 0                       ; object: z (4 bytes, 16.16), z16 0 = free
 O_XW        EQU 4                       ; x world (word)
 O_YW        EQU 6                       ; y world (word)
@@ -1316,6 +1318,13 @@ scn_over    DB  0
 ; (type, n): n 0 = always left out, n >= 2 = keep 1 in n (counted per side, as patterns
 ; alternate left and right), type 0 ends a list. Made per stage from testing (the top band).
 sc_omit:
+        ld      a, (ix+O_TYPE)
+        call    is_sign
+        jr      z, so_keep              ; signs always stay
+        IF      SCN_SIGNS_ONLY          ; parked: only the turn signs and the split sign
+        xor     a                       ; Z: left out
+        ret
+        ENDIF
         ld      a, (ix+O_TYPE)
         cp      3Bh                     ; the stacked flower fields (stages 2-5, 15): out
         ret     z
