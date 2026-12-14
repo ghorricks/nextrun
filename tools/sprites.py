@@ -138,12 +138,20 @@ def car_pages(rom_path, rom0):
 
 # --- roadside scenery: NEXTRUN.SPR -------------------------------------------------
 SPR_FMT = 1
-SPR_OUT_PAGES = 34                  # pattern pages the converter has room for (64 patterns each)
+SPR_OUT_PAGES = 35                  # pattern pages the converter has room for (64 patterns each)
 R_SEGTAB, R_MASTER, R_TYPES = 0xE528, 0x1A43C, 0x11ED2
 
 
 R_START = 0x2B70                                   # start line sprites: 16 bytes each
 START_N = 0x44                                     # entries 0-67 (68: past the crowd)
+
+
+def halves(rom0, fr):
+    """Whether the type's second frame is about half its biggest (rows): palms and the like.
+    Some types' frames are other pictures (the start line's people); for those the arcade
+    shows the biggest frame up close, so frame 1 is that frame instead."""
+    h0, h1 = rom0.r8(fr + 3), rom0.r8(fr + 13)
+    return h0 <= 4 * h1 <= 3 * h0
 
 
 def scenery_types(rom0):
@@ -183,6 +191,8 @@ def spr_file(rom_path, rom0):
             fr = rom0.r32(R_TYPES + t * 4)
             for k in range(1, 5):
                 fa = fr + k * 10
+                if k == 1 and not halves(rom0, fr):
+                    fa = fr                                # frame 1: the biggest frame instead
                 if (rom0.r8(fa + 7) >> 1) & 1 != half:
                     continue
                 w, h, rows = decode_frame(rom0, words, fa)

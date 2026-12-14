@@ -1535,6 +1535,11 @@ sf_10:
         djnz    sf_10
         ld      (sp_F), hl
         ld      (sp_F+2), a
+        ld      a, (sp_k)
+        dec     a
+        call    z, sf_big               ; frame 1: maybe the biggest frame instead
+        ld      hl, (sp_F)
+        ld      a, (sp_F+2)
         ld      de, 7
         add     hl, de
         adc     a, 0
@@ -1553,7 +1558,50 @@ sf_10:
 sf_nt:
         ld      hl, sp_t
         inc     (hl)
-        jr      nz, sf_t
+        jp      nz, sf_t
+        ret
+
+; sf_big: types whose second frame is not about half the biggest (rows h0, h1: unless
+; h0 <= 4 * h1 <= 3 * h0) are other pictures, not sizes: frame 1 is the biggest frame
+sf_big:
+        ld      hl, (sp_ft)
+        ld      a, (sp_ft+2)
+        ld      de, 3
+        add     hl, de
+        adc     a, 0
+        call    c8
+        ld      (sp_hb0), a             ; h0
+        ld      hl, (sp_ft)
+        ld      a, (sp_ft+2)
+        ld      de, 13
+        add     hl, de
+        adc     a, 0
+        call    c8                      ; h1
+        ld      l, a
+        ld      h, 0
+        add     hl, hl
+        add     hl, hl                  ; 4 * h1
+        ld      a, (sp_hb0)
+        ld      e, a
+        ld      d, 0
+        push    hl
+        or      a
+        sbc     hl, de
+        pop     hl
+        jr      c, sb_use               ; 4 * h1 < h0
+        ex      de, hl                  ; DE = 4 * h1, HL = h0
+        ld      b, h
+        ld      c, l
+        add     hl, hl
+        add     hl, bc                  ; 3 * h0
+        or      a
+        sbc     hl, de
+        ret     nc                      ; 4 * h1 <= 3 * h0: sizes that halve
+sb_use:
+        ld      hl, (sp_ft)
+        ld      (sp_F), hl
+        ld      a, (sp_ft+2)
+        ld      (sp_F+2), a
         ret
 
 ; sp_decode: frame at sp_F -> patterns at sp_pat, index entry
@@ -2025,6 +2073,7 @@ sp_cnt      DW  0
 sp_t        DB  0
 sp_k        DB  0
 sp_h0       DB  0
+sp_hb0      DB  0
 sp_ft       DS  3
 sp_F        DS  3
 sp_bank     DB  0

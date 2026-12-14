@@ -4,8 +4,8 @@
 SCN_PAGE    EQU 212                     ; the scenery code page (.nex bank 106), in slot 6 via sc_call
 SCN_ENTRY   EQU 0C000h                  ; its jump table: +0 init, +3 stage, +6 tick, +9 draw
 SCN_PG      EQU 175                     ; CPU 0 2000h-3FFFh, then E000h-3DFFFh (NEXTRUN.DAT): 175-199
-SPR_IDX_PG  EQU 140                     ; NEXTRUN.SPR: index page
-SPR_PAT_PG  EQU 141                     ; and its pattern pages (up to 34: 141-174)
+SPR_IDX_PG  EQU 139                     ; NEXTRUN.SPR: index page
+SPR_PAT_PG  EQU 140                     ; and its pattern pages (up to 35: 140-174)
 SCN_BUFPG   EQU 209                     ; sprite attribute buffers (E000h, E200h when in slot 7)
 SCN_HW      EQU 88                      ; hardware sprites 0-87: the scenery (the ISR writes them)
 CAR_SPR     EQU 88                      ; the car and passengers from sprite 88 (on top)

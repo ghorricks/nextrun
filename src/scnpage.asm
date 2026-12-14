@@ -124,7 +124,7 @@ si_m:
         ld      a, (sp_hdr+6)
         or      a
         jr      z, si_close
-        cp      35
+        cp      36
         jr      nc, si_close
         ld      b, a
         ld      c, SPR_PAT_PG
@@ -808,18 +808,33 @@ sc_x:
         ld      de, (co0)
         call    hscroll
         ld      (sd_x0), hl
+        ; the object's own x at the distance its drawn size is right for (as heights), so
+        ; the pieces of one thing (the start banner's halves) meet at every size step; the
+        ; road width part at the real distance
         ld      e, (ix+O_XW)
         ld      d, (ix+O_XW+1)
-        bit     7, d
-        jr      nz, sc_xm
+        ld      bc, (sd_zeff)
+        ld      a, (sd_fixed)
+        or      a
+        jr      z, sc_xz
+        ld      bc, (sd_z16)            ; (sized by its biggest frame: the real distance)
+sc_xz:
+        call    smul16
+        ld      l, h
+        ld      h, e
+        sra     d
+        rr      h
+        rr      l
+        push    hl
+        ld      hl, 0
+        bit     7, (ix+O_XW+1)
+        jr      nz, sc_xr
         ld      a, (ix+O_WIDE)
         or      a
-        jr      nz, sc_xm
-        ld      hl, (road_width+2)
-        add     hl, hl
-        add     hl, de
-        ex      de, hl
-sc_xm:
+        jr      nz, sc_xr
+        ld      de, (road_width+2)
+        sla     e
+        rl      d                       ; road width * 2 (outside, unless wide)
         ld      bc, (sd_z16)
         call    smul16
         ld      l, h
@@ -827,6 +842,9 @@ sc_xm:
         sra     d
         rr      h
         rr      l
+sc_xr:
+        pop     de
+        add     hl, de
         ld      de, (sd_x0)
         add     hl, de
         ld      de, 160
@@ -1136,6 +1154,8 @@ dbg_old     DB  0
 ; frame (SIZE1) at zoom / 128 (zoom = z16 >> 1, or >> 2), and not every type's frames halve
 ; (the start line crowd: five people of one size), so: the nearest of x1, x2, x4 to that
 sv_fix:
+        xor     a
+        ld      (sd_fixed), a
         ld      a, (sd_k)
         dec     a
         ret     nz
@@ -1164,25 +1184,55 @@ fx_c:
         jr      nc, fx_s0               ; wanted below that: x1
         ld      a, b
         add     a, a
-        jr      c, fx_s1
+        jr      c, vfx_s1
         add     a, b                    ; 3 x
-        jr      c, fx_s1
+        jr      c, vfx_s1
         cp      c
-        jr      nc, fx_s1               ; below that: x2
+        jr      nc, vfx_s1               ; below that: x2
         ld      a, 2
         jr      fx_set
-fx_s1:
+vfx_s1:
         ld      a, 1
         jr      fx_set
 fx_s0:
         xor     a
 fx_set:
         ld      (iy+V_S), a
+        ld      c, a
+        ld      a, (sd_rows)            ; the biggest frame itself (rows near h0: the types
+        ld      b, a                    ; whose frames do not halve)? then x at the real
+        srl     a                       ; distance; else the distance for this scale
+        srl     a
+        add     a, b                    ; 1.25 x rows: past h0 when rows is h0's half
+        jr      c, vfx_big
+        ld      hl, sd_hbig
+        cp      (hl)
+        jr      c, vfx_half
+vfx_big:
+        ld      a, 1
+        ld      (sd_fixed), a
+        pop     de
+        ret
+vfx_half:
+        ld      hl, 128
+        inc     c
+        jr      vfz_s1
+vfx_sh:
+        add     hl, hl
+vfz_s1:
+        dec     c
+        jr      nz, vfx_sh
+        bit     3, (ix+O_FL)
+        jr      z, vfx_z1
+        add     hl, hl                  ; (zoom 2: the real distance is twice)
+vfx_z1:
+        ld      (sd_zeff), hl
         pop     de
         ret
 sd_k        DB  0
 sd_rows     DB  0
 sd_hbig     DB  0
+sd_fixed    DB  0
 
 ; distance (z16 below) -> frame, scale: SIZE2 at z16 128 is its own size
 sv_tab      DW  24
