@@ -90,7 +90,6 @@ hud_update:
         call    nz, hu_labels
         ; time: the big digits, columns 7-8 (blank tens of 0)
         ld      a, (st_time)
-        call    bin_dig
         ld      bc, 0007h
         ld      hl, 8C80h
         call    hu_big
