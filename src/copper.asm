@@ -34,7 +34,8 @@ ROAD_R0     EQU 128
 NRR         EQU 112
 CT_GND      EQU 4400h                   ; this frame's ground colours (8-bit, 16)
 CT_SKY      EQU 4410h                   ; and sky colours (64)
-WAIT_H      EQU 0CCh                    ; WAIT byte 0: 80h + (horizontal 38 << 1)
+WAIT_H      EQU 0DAh                    ; WAIT byte 0: 80h + (horizontal 45 << 1): late in the
+                                        ; blanking, so the line before is finished on the right
 
 ; ---------------------------------------------------------------------------
 ; cop_init: the frame's line count, the copper cleared and started, the road rows

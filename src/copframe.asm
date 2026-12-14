@@ -127,6 +127,27 @@ cf_cur:
         ld      (cl_lim), hl
         ld      hl, CL_TAIL
         ld      (cl_ptr), hl
+        ; the border above the picture (line total - 48): the sky's top colour
+        ld      hl, (cop_tot)
+        ld      de, -48
+        add     hl, de
+        ld      a, h
+        and     1
+        or      WAIT_H
+        call    em_put
+        ld      a, l
+        call    em_put
+        ld      a, 4Ah
+        call    em_put
+        ld      a, (SKYCOL)
+        and     3Fh
+        ld      l, a
+        ld      h, CT_SKY/256
+        ld      de, CT_SKY AND 0FFh
+        add     hl, de
+        ld      a, (hl)
+        ld      (cur+4), a
+        call    em_put
         xor     a
         call    do_row                  ; row 0: everything set for the top band
         ld      a, 16
@@ -276,8 +297,9 @@ dr_hud:
         ld      (des+4), a
         ld      a, (dr_r)
         or      a
-        jp      nz, emit
-        ld      (des+4), a              ; (row 0: black)
+        jp      z, emit                 ; row 0: the border colour kept
+        ld      a, 01h                  ; below the picture: the bands' dark blue
+        ld      (des+4), a
         jp      emit
 
 dr_road:
