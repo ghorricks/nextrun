@@ -50,7 +50,14 @@ move:
         ld      bc, (road_pos+2)
         adc     hl, bc
         ld      (road_pos+2), hl
-        ; pos_fine += speed / 64 (with remainder carried)
+        ; pos_fine += speed / 64 (with remainder carried), three times a tick: the arcade
+        ; calls set_granular_position in the game tick and in both vertical interrupts
+        ; (60 Hz) of each 30 Hz tick. Hills, road stripes and scenery all run on pos_fine.
+        call    mv_gran
+        call    mv_gran
+        call    mv_gran
+        jp      update_road
+mv_gran:
         ld      a, (speed)
         and     3Fh
         ld      b, a
@@ -76,7 +83,7 @@ mv_g:
         ld      de, (pos_fine)
         add     hl, de
         ld      (pos_fine), hl
-        ; fall into update_road
+        ret
 
 ; update_road: width / height lookup events (OInitEngine::update_road)
 update_road:

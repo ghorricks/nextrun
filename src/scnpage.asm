@@ -688,6 +688,7 @@ sv_l:
         jr      sv_l
 sv_got:
         ld      a, (hl)                 ; frame 1-4
+        ld      (sd_k), a
         inc     hl
         ld      c, (hl)                 ; scale
         inc     hl
@@ -734,6 +735,12 @@ sv_ze:
         ld      e, (hl)                 ; width
         inc     hl
         ld      a, (hl)                 ; rows
+        ld      (sd_rows), a
+        inc     hl
+        ld      a, (hl)                 ; (frame 1) the biggest frame's rows
+        ld      (sd_hbig), a
+        call    sv_fix
+        ld      a, (sd_rows)
         ld      d, 0
         ld      l, a
         ld      h, d
@@ -1113,6 +1120,58 @@ dt_hdr      DB  "POS ", 0
 dt_wid      DB  "WID ", 0
 dt_n        DB  "OBJ ", 0
 dbg_old     DB  0
+
+; sv_fix: frame 1's scale from the arcade's own size: the zoom table draws the biggest
+; frame (SIZE1) at zoom / 128 (zoom = z16 >> 1, or >> 2), and not every type's frames halve
+; (the start line crowd: five people of one size), so: the nearest of x1, x2, x4 to that
+sv_fix:
+        ld      a, (sd_k)
+        dec     a
+        ret     nz
+        ld      a, (sd_hbig)
+        or      a
+        ret     z                       ; (not known)
+        push    de
+        ld      d, a
+        ld      hl, (sd_tz)
+        srl     h
+        rr      l
+        ld      e, l                    ; zoom (sd_tz is already halved for zoom 2)
+        MULDE                           ; DE = rows * zoom
+        ex      de, hl
+        add     hl, hl                  ; / 128: in carry:H
+        ld      c, h
+        jr      nc, fx_c
+        ld      c, 255
+fx_c:
+        ld      a, (sd_rows)
+        ld      b, a
+        srl     a
+        add     a, b                    ; 1.5 x frame 1's rows
+        jr      c, fx_s0
+        cp      c
+        jr      nc, fx_s0               ; wanted below that: x1
+        ld      a, b
+        add     a, a
+        jr      c, fx_s1
+        add     a, b                    ; 3 x
+        jr      c, fx_s1
+        cp      c
+        jr      nc, fx_s1               ; below that: x2
+        ld      a, 2
+        jr      fx_set
+fx_s1:
+        ld      a, 1
+        jr      fx_set
+fx_s0:
+        xor     a
+fx_set:
+        ld      (iy+V_S), a
+        pop     de
+        ret
+sd_k        DB  0
+sd_rows     DB  0
+sd_hbig     DB  0
 
 ; distance (z16 below) -> frame, scale: SIZE2 at z16 128 is its own size
 sv_tab      DW  24

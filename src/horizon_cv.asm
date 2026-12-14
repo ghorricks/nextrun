@@ -1629,7 +1629,22 @@ pd_tt:
         or      a
         sbc     hl, de
         ret     nc                      ; no room: left out
-        ; index: t * 32 + (k - 1) * 8: first, tw, th, width, rows
+        ld      a, (sp_k)               ; frame 1 also keeps the biggest frame's rows (SIZE1:
+        dec     a                       ; the game sizes types whose frames do not halve by it)
+        jr      z, sd_h0y
+        xor     a                       ; (other frames: 0)
+        jr      sd_h0n
+sd_h0y:
+        ld      hl, (sp_ft)
+        ld      a, (sp_ft+2)
+        ld      de, 3
+        add     hl, de
+        adc     a, 0
+        call    c8
+        inc     a
+sd_h0n:
+        ld      (sp_h0), a
+        ; index: t * 32 + (k - 1) * 8: first, tw, th, width, rows, (frame 1) SIZE1 rows
         NREG    57h, SP_IDX
         ld      a, (sp_t)
         ld      l, a
@@ -1666,6 +1681,9 @@ pd_tt:
         inc     hl
         ld      a, (sp_h)
         inc     a
+        ld      (hl), a
+        inc     hl
+        ld      a, (sp_h0)
         ld      (hl), a
         ; L0 = first * 128
         ld      hl, (sp_pat)
@@ -2006,6 +2024,7 @@ sp_tt       DS  3
 sp_cnt      DW  0
 sp_t        DB  0
 sp_k        DB  0
+sp_h0       DB  0
 sp_ft       DS  3
 sp_F        DS  3
 sp_bank     DB  0

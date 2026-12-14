@@ -171,6 +171,7 @@ def scenery_types(rom0):
 def spr_file(rom_path, rom0):
     """NEXTRUN.SPR: 16-byte header, an index page, then 4-bit patterns. Index: type t,
     frame k (1-4: the four smaller sizes) at t * 32 + (k - 1) * 8: first pattern (LE word),
+    (+6, frame 1 only: the biggest frame's rows)
     tiles across, tiles down, width, height (rows drawn). Frames are decoded sprite ROM half
     0 first (the converter has room for one half at a time), types in order."""
     words = load_sprite_rom(rom_path)
@@ -188,7 +189,8 @@ def spr_file(rom_path, rom0):
                 tw, th, p = to_patterns(w, h, rows)
                 if len(pats) + len(p) > SPR_OUT_PAGES * 64:
                     continue
-                struct.pack_into("<HBBBB", idx, t * 32 + (k - 1) * 8, len(pats), tw, th, w, h + 1)
+                h0 = (rom0.r8(fr + 3) + 1) & 0xFF if k == 1 else 0   # frame 1: SIZE1 rows too
+                struct.pack_into("<HBBBBB", idx, t * 32 + (k - 1) * 8, len(pats), tw, th, w, h + 1, h0)
                 pats += p
     npg = (len(pats) + 63) // 64
     hdr = bytearray(16)

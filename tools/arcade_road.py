@@ -120,13 +120,14 @@ class ArcadeRoad:
         # position update (oferrari.update_road_pos without the bend factor)
         car_inc = CAR_BASE_INC * self.speed
         self.road_pos += car_inc
-        # set_granular_position
-        result, rem = divmod(self.speed, 0x40)
-        self.granular_rem += rem
-        if self.granular_rem >= 0x40:
-            self.granular_rem -= 0x40
-            result += 1
-        self.pos_fine = (self.pos_fine + result) & 0xFFFF
+        # set_granular_position: three calls a 30 Hz tick (the tick and two 60 Hz vints)
+        for _ in range(3):
+            result, rem = divmod(self.speed, 0x40)
+            self.granular_rem += rem
+            if self.granular_rem >= 0x40:
+                self.granular_rem -= 0x40
+                result += 1
+            self.pos_fine = (self.pos_fine + result) & 0xFFFF
         self.update_road()
 
     def rotate_values(self):

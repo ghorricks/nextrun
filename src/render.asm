@@ -101,45 +101,18 @@ rn_next:
         NREG    51h, 0FFh
         ret
 
-; stripe_phase: the colour slice (road markings and ground bands) follows the road
-; position, sped up with the car: x1 at rest to x2 at top speed (294), at most 12 of
-; the 32-step cycle per frame so it can't strobe. A = slice 0-31.
+; stripe_phase: the colour slice (road markings and ground bands) follows pos_fine (as
+; the arcade's), at most 12 of the 32-step cycle per frame so it can't strobe. A = slice 0-31.
 stripe_phase:
         ld      a, (pos_fine)
         ld      hl, sp_last
         ld      b, (hl)
         ld      (hl), a
         sub     b                       ; d: steps moved since the last frame
-        cp      40
+        cp      160
         jr      c, sp_d
         xor     a                       ; (a jump: new stage)
 sp_d:
-        ld      c, a
-        ld      d, a
-        ld      a, (speed)
-        ld      e, a
-        MULDE                           ; d * (speed & 255)
-        ld      a, (speed+1)
-        or      a
-        jr      z, sp_lo
-        ld      a, d
-        add     a, c                    ; + d * 256
-        ld      d, a
-sp_lo:
-        ex      de, hl                  ; d * speed (<= 40 * 294)
-        ld      d, h
-        ld      e, l
-        add     hl, hl
-        add     hl, hl
-        add     hl, hl
-        or      a
-        sbc     hl, de                  ; * 7
-        ld      a, h
-        rrca
-        rrca
-        rrca
-        and     1Fh                     ; >> 11: about d * speed / 294
-        add     a, c
         cp      13
         jr      c, sp_cap
         ld      a, 12
