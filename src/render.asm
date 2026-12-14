@@ -181,20 +181,6 @@ hs_sub:
 hs_rx   DW      0
 hs_inv  DB      0
 
-; l2_phys: HL = (40000h + A * 4000h) >> 8 for Layer 2 bank A
-l2_phys:
-        ld      l, a
-        ld      h, 0
-        add     hl, hl
-        add     hl, hl
-        add     hl, hl
-        add     hl, hl
-        add     hl, hl
-        add     hl, hl
-        ld      de, 0400h
-        add     hl, de
-        ret
-
 ; dma_frame: DMA ready for 2D fills into this frame's back buffer
 dma_frame:
         ld      a, (dma_ok)

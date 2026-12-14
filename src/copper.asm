@@ -43,58 +43,6 @@ WAIT_H      EQU 0DAh                    ; WAIT byte 0: 80h + (horizontal 45 << 1
                                         ; blanking, so the line before is finished on the right
 
 ; ---------------------------------------------------------------------------
-; cop_init: the frame's line count, the copper cleared and started, the road rows
-cop_init:
-        ld      hl, LSTATE_A            ; (the horizon still marks sky lines here)
-        ld      (lstate), hl
-        ld      hl, 0
-        ld      (cl_max), hl
-        ld      hl, 0
-        ld      (ci_n), hl
-ci_ln:
-        call    cur_line                ; HL = the line now
-        ex      de, hl
-        ld      hl, (cl_max)
-        or      a
-        sbc     hl, de                  ; max - now
-        jr      nc, ci_le
-        ld      (cl_max), de            ; a new maximum
-        jr      ci_nx
-ci_le:
-        ld      bc, 100
-        sbc     hl, bc
-        jr      nc, ci_wr               ; dropped by more than 100: a new frame
-ci_nx:
-        ld      hl, (ci_n)
-        dec     hl
-        ld      (ci_n), hl
-        ld      a, h
-        or      l
-        jr      nz, ci_ln
-        ld      hl, 311                 ; (not seen: 50Hz)
-        ld      (cl_max), hl
-ci_wr:
-        ld      hl, (cl_max)
-        inc     hl
-        ld      de, 260                 ; (a frame has 261-320 lines: else 50Hz's 312)
-        call    cmps
-        jr      nc, ci_ok
-        ld      hl, 312
-ci_ok:
-        ld      (cop_tot), hl
-        ; copper memory: all NOOPs, then run (mode 3: restart at each frame)
-        NREG    62h, 0
-        NREG    61h, 0
-        ld      bc, 2048
-ci_z:
-        NREG    60h, 0
-        dec     bc
-        ld      a, b
-        or      c
-        jr      nz, ci_z
-        call    cop_on
-        ; fall into cop_rows
-
 ; cop_rows: road rows in both buffers, the row map and spans (page COP_PG in slot 7);
 ; the band rows (16 to BAND_BOT-1) emptied. Slots 6 and 7 kept.
 cop_rows:
@@ -622,48 +570,136 @@ cf_tcl:
         jr      nz, cf_tbk
         ret
 
-; cur_line: HL = the video line now (NextReg 1Eh-1Fh): the high bit read again after
-; the low byte, and all read again if it changed meanwhile (line 255 -> 256)
-cur_line:
-        ld      bc, 243Bh
-        ld      a, 1Eh
-        out     (c), a
-        inc     b
-        in      a, (c)
-        and     1
+; kmul: HL = HL * KNUM / 256 (signed; the magnitude rounded down)
+kmul:
+        ld      a, h
+        ld      (km_s), a
+        bit     7, h
+        call    nz, neg_hl
+        ld      d, l
+        ld      e, KNUM
+        MULDE
+        ld      c, d
+        ld      d, h
+        ld      e, KNUM
+        MULDE
+        ld      a, c
+        add     a, e
+        ld      l, a
+        ld      a, d
+        adc     a, 0
         ld      h, a
-        dec     b
-        ld      a, 1Fh
-        out     (c), a
-        inc     b
-        in      l, (c)
-        dec     b
-        ld      a, 1Eh
-        out     (c), a
-        inc     b
-        in      a, (c)
-        and     1
-        cp      h
-        jr      nz, cur_line
-        ret
+        ld      a, (km_s)
+        bit     7, a
+        ret     z
+        jp      neg_hl
 
-; cop_on / cop_off: the copper running (the game) or stopped with plain Layer 2 (menus)
-cop_on:
-        NREG    61h, 0
-        NREG    62h, 0C0h               ; mode 3 from instruction 0
+; emit: the changes from cur to des after this row's WAIT
+emit:
+        ld      hl, (cl_ptr)
+        ld      de, (cl_lim)
+        or      a
+        sbc     hl, de
+        jr      c, em_go
+        ld      a, (dr_r)               ; list full: only the HUD row
+        cp      240
+        ret     nz
+em_go:
+        ld      hl, des                 ; nothing changed: nothing to write
+        ld      de, cur
+        ld      b, 13
+em_q:
+        ld      a, (de)
+        cp      (hl)
+        jr      nz, em_ch
+        inc     hl
+        inc     de
+        djnz    em_q
         ret
-cop_off:
-        NREG    62h, 0
-        NREG    6Bh, 0
-        NREG    16h, 0
-        NREG    71h, 0
-        NREG    17h, 0
-        NREG    70h, 10h
-        NREG    1Ch, 1
-        NREG    18h, 0
-        NREG    18h, 159
-        NREG    4Ah, 0
+em_ch:
+        ld      c, 0
+em_lp:
+        ld      b, 0
+        ld      hl, des
+        add     hl, bc
+        ld      a, (hl)
+        ld      hl, cur
+        add     hl, bc
+        cp      (hl)
+        jr      z, em_nx
+        ld      (hl), a
+        ld      (em_v), a
+        call    em_wait
+        ld      hl, em_regs
+        add     hl, bc
+        ld      a, (hl)
+        call    em_put
+        ld      a, (em_v)
+        call    em_put
+em_nx:
+        inc     c
+        ld      a, c
+        cp      9
+        jr      nz, em_lp
+        ld      hl, des+9
+        ld      de, cur+9
+        ld      bc, 0118h               ; Layer 2: clip reset bit 0, register 18h
+        call    em_clip
+        ld      hl, des+11
+        ld      de, cur+11
+        ld      bc, 081Bh               ; tilemap: bit 3, register 1Bh
+em_clip:
+        ld      a, (de)
+        cp      (hl)
+        jr      nz, ec_ch
+        inc     hl
+        inc     de
+        ld      a, (de)
+        cp      (hl)
+        ret     z
+        dec     hl
+        dec     de
+ec_ch:
+        push    bc
+        ldi                             ; cur = des
+        ldi
+        pop     bc
+        dec     hl
+        dec     hl
+        call    em_wait
+        ld      a, 1Ch
+        call    em_put
+        ld      a, b
+        call    em_put
+        ld      a, c
+        call    em_put
+        ld      a, (hl)
+        call    em_put
+        inc     hl
+        ld      a, c
+        call    em_put
+        ld      a, (hl)
+        ; fall into em_put
+em_put:
+        push    hl
+        ld      hl, (cl_ptr)
+        ld      (hl), a
+        inc     hl
+        ld      (cl_ptr), hl
+        pop     hl
         ret
+em_wait:
+        ld      a, (dr_wf)
+        or      a
+        ret     nz
+        inc     a
+        ld      (dr_wf), a
+        ld      a, (dr_w0)
+        call    em_put
+        ld      a, (dr_w1)
+        jr      em_put
+
+
 
 ; ---------------------------------------------------------------------------
 ; cop_isr: at a flip, the new picture's list into the copper (interrupts off)
@@ -833,6 +869,7 @@ vpat        DB  0, 12, 15, 3
 vmap        DB  0, 0, 0, 3, 0, 0, 0, 2, 0, 0, 0, 2, 1, 1, 1, 2
 em_regs     DB  17h, 16h, 71h, 70h, 4Ah, 31h, 30h, 2Fh, 6Ch
 cop_ready   DB  0
+cf_sdef     DB  0                       ; cur holds a sky row's state
 top_col     DB  1, 1                    ; the top band's colour (NextReg 44h bytes)
 cop_tot     DW  312
 cl_max      DW  0
@@ -862,6 +899,10 @@ em_v        DB  0
 km_s        DB  0
 des         DS  13                      ; (fields: do_row)
 cur         DS  13
+o_vis       DB  0
+dr_l0       DW  0
+dr_r0       DW  0
+dr_v0       DB  0
 o_y         DB  0                       ; dr_one's results
 o_x         DW  0
 o_c         DB  0, 0

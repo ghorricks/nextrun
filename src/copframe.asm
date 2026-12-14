@@ -157,6 +157,8 @@ cf_cur:
         ld      (hl), 0FFh
         inc     hl
         djnz    cf_cur
+        xor     a
+        ld      (cf_sdef), a
         ld      hl, 0FFFFh
         ld      (cl_lim), hl
         ld      hl, CL_TAIL
@@ -270,20 +272,6 @@ dr_v:
         ld      (dr_w1), a
         xor     a
         ld      (dr_wf), a
-        ; defaults: no L2 X scroll, palette offset 0, no clip; the tilemap as it is
-        ; (outside the road lines its clip window hides it)
-        ld      hl, cur+5
-        ld      de, des+5
-        ld      bc, 8
-        ldir
-        xor     a
-        ld      (des+1), a
-        ld      (des+2), a
-        ld      (des+9), a
-        ld      a, 10h
-        ld      (des+3), a
-        ld      a, 159
-        ld      (des+10), a
         ld      a, (dr_r)
         or      a
         jp      z, dr_hud
@@ -331,8 +319,74 @@ dr_sy:
         add     hl, de
         ld      a, (hl)
         ld      (des+4), a
-        jp      emit
+        ; sky rows after a sky row: only Y and the colour can change
+        ld      a, (cf_sdef)
+        or      a
+        jr      z, dr_sf
+        ld      hl, (cl_ptr)            ; (list full: nothing more)
+        ld      de, (cl_lim)
+        or      a
+        sbc     hl, de
+        ret     nc
+        ld      hl, cur+0
+        ld      a, (des+0)
+        cp      (hl)
+        jr      z, dr_sk1
+        ld      (hl), a
+        ld      c, a
+        call    em_wait
+        ld      a, 17h
+        call    em_put
+        ld      a, c
+        call    em_put
+dr_sk1:
+        ld      hl, cur+4
+        ld      a, (des+4)
+        cp      (hl)
+        ret     z
+        ld      (hl), a
+        ld      c, a
+        call    em_wait
+        ld      a, 4Ah
+        call    em_put
+        ld      a, c
+        jp      em_put
+dr_sf:
+        ld      a, (des+0)
+        ld      c, a
+        ld      a, (des+4)
+        ld      b, a
+        call    dr_def
+        ld      a, c
+        ld      (des+0), a
+        ld      a, b
+        ld      (des+4), a
+        call    emit
+        ld      a, 1
+        ld      (cf_sdef), a
+        ret
+
+; dr_def: defaults: no L2 X scroll, palette offset 0, no clip; the tilemap as it is
+; (outside the road lines its clip window hides it). Not a sky row's state any more.
+dr_def:
+        push    bc
+        ld      hl, cur+5
+        ld      de, des+5
+        ld      bc, 8
+        ldir
+        pop     bc
+        xor     a
+        ld      (cf_sdef), a
+        ld      (des+1), a
+        ld      (des+2), a
+        ld      (des+9), a
+        ld      a, 10h
+        ld      (des+3), a
+        ld      a, 159
+        ld      (des+10), a
+        ret
 dr_hud:
+        call    dr_def
         xor     a
         ld      (des+0), a
         ld      a, (cur+4)              ; fallback unchanged
@@ -386,6 +440,9 @@ dr_hb:
         jp      emit
 
 dr_road:
+        push    de
+        call    dr_def
+        pop     de
         ld      (rsel), de
         ld      hl, COLSLICE
         add     hl, de
@@ -433,6 +490,12 @@ dr_road:
         jr      z, dr_n0
         ld      ix, cf_par0
         call    dr_one
+        ld      hl, (dr_lf)
+        ld      (dr_l0), hl
+        ld      hl, (dr_rt)
+        ld      (dr_r0), hl
+        ld      a, (o_vis)
+        ld      (dr_v0), a
         ld      hl, o_y
         ld      de, des+0
         ldi
@@ -462,6 +525,51 @@ dr_1:
         ld      de, des+11
         ldi
         ldi
+        ; overlapping roads (left0 < left1 < right0): each cut at the overlap's middle,
+        ; so neither inner edge shows (the arcade shows plain road there)
+        ld      a, (o_vis)
+        or      a
+        jp      z, emit
+        ld      a, (cf_show0)
+        or      a
+        jp      z, emit
+        ld      a, (dr_v0)
+        or      a
+        jp      z, emit
+        ld      hl, (dr_lf)             ; left1
+        ld      de, (dr_r0)
+        call    cmps
+        jp      nc, emit                ; left1 >= right0: apart
+        ld      de, (dr_l0)
+        call    cmps
+        jp      c, emit                 ; left1 < left0
+        ld      de, (dr_r0)
+        add     hl, de
+        sra     h
+        rr      l                       ; mid = (left1 + right0) / 2
+        bit     7, h
+        jp      nz, emit
+        ld      de, 320
+        call    cmps
+        jp      nc, emit
+        srl     h
+        rr      l                       ; mid / 2 (clip units)
+        ld      a, l
+        ld      hl, des+12              ; tilemap: from mid
+        cp      (hl)
+        jp      nc, emit                ; (past its own end)
+        ld      hl, des+11
+        cp      (hl)
+        jr      c, dr_m1
+        ld      (hl), a
+dr_m1:
+        or      a
+        jp      z, emit
+        dec     a                       ; Layer 2: up to mid - 1
+        ld      hl, des+10
+        cp      (hl)
+        jp      nc, emit
+        ld      (hl), a
         jp      emit
 
 ; dr_one: road IX (+0 co, +2 mirrored, +3 its rows' first, +4 its transparent row) on
@@ -489,6 +597,7 @@ dr_xp:
         add     hl, de
         ld      (o_x), hl
         xor     a
+        ld      (o_vis), a
         ld      (o_c), a
         ld      a, 159
         ld      (o_c+1), a
@@ -525,6 +634,8 @@ dr_xp:
         ld      de, 320
         call    cmps
         jr      nc, do_off              ; left >= 320
+        ld      a, 1
+        ld      (o_vis), a
         ld      a, (dr_j)               ; the row
         add     a, (ix+3)
         ld      hl, dr_r
@@ -566,121 +677,4 @@ do_off:
         add     a, (ix+4)
         ld      (o_y), a
         ret
-
-; emit: the changes from cur to des after this row's WAIT
-emit:
-        ld      hl, (cl_ptr)
-        ld      de, (cl_lim)
-        or      a
-        sbc     hl, de
-        jr      c, em_go
-        ld      a, (dr_r)               ; list full: only the HUD row
-        cp      240
-        ret     nz
-em_go:
-        ld      c, 0
-em_lp:
-        ld      b, 0
-        ld      hl, des
-        add     hl, bc
-        ld      a, (hl)
-        ld      hl, cur
-        add     hl, bc
-        cp      (hl)
-        jr      z, em_nx
-        ld      (hl), a
-        ld      (em_v), a
-        call    em_wait
-        ld      hl, em_regs
-        add     hl, bc
-        ld      a, (hl)
-        call    em_put
-        ld      a, (em_v)
-        call    em_put
-em_nx:
-        inc     c
-        ld      a, c
-        cp      9
-        jr      nz, em_lp
-        ld      hl, des+9
-        ld      de, cur+9
-        ld      bc, 0118h               ; Layer 2: clip reset bit 0, register 18h
-        call    em_clip
-        ld      hl, des+11
-        ld      de, cur+11
-        ld      bc, 081Bh               ; tilemap: bit 3, register 1Bh
-em_clip:
-        ld      a, (de)
-        cp      (hl)
-        jr      nz, ec_ch
-        inc     hl
-        inc     de
-        ld      a, (de)
-        cp      (hl)
-        ret     z
-        dec     hl
-        dec     de
-ec_ch:
-        push    bc
-        ldi                             ; cur = des
-        ldi
-        pop     bc
-        dec     hl
-        dec     hl
-        call    em_wait
-        ld      a, 1Ch
-        call    em_put
-        ld      a, b
-        call    em_put
-        ld      a, c
-        call    em_put
-        ld      a, (hl)
-        call    em_put
-        inc     hl
-        ld      a, c
-        call    em_put
-        ld      a, (hl)
-        ; fall into em_put
-em_put:
-        push    hl
-        ld      hl, (cl_ptr)
-        ld      (hl), a
-        inc     hl
-        ld      (cl_ptr), hl
-        pop     hl
-        ret
-em_wait:
-        ld      a, (dr_wf)
-        or      a
-        ret     nz
-        inc     a
-        ld      (dr_wf), a
-        ld      a, (dr_w0)
-        call    em_put
-        ld      a, (dr_w1)
-        jr      em_put
-
-; kmul: HL = HL * KNUM / 256 (signed; the magnitude rounded down)
-kmul:
-        ld      a, h
-        ld      (km_s), a
-        bit     7, h
-        call    nz, neg_hl
-        ld      d, l
-        ld      e, KNUM
-        MULDE
-        ld      c, d
-        ld      d, h
-        ld      e, KNUM
-        MULDE
-        ld      a, c
-        add     a, e
-        ld      l, a
-        ld      a, d
-        adc     a, 0
-        ld      h, a
-        ld      a, (km_s)
-        bit     7, a
-        ret     z
-        jp      neg_hl
 

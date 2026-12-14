@@ -283,7 +283,8 @@ no_dma:
         call    b0_call
         ld      hl, stats_new           ; score 0, time 75
         call    b0_call
-        call    cop_init                ; the copper road: its rows in both buffers
+        ld      hl, cop_init            ; the copper road: its rows in both buffers
+        call    b0_call
         ; game stack and IM2 table in bank 5 (always mapped while playing), clear of the
         ; code: table 7D00-7E00, jump at 7E7E, stack below 8000h
         ld      sp, 8000h
@@ -2044,6 +2045,7 @@ game_hi:
         INCLUDE "stghud.asm"
         INCLUDE "stats.asm"
         INCLUDE "pisnd.asm"
+        INCLUDE "copinit.asm"
 data_end:
         IF      data_end > 0E000h
         .ERROR  bank 0 code and data run into the road code store
