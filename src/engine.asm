@@ -418,7 +418,7 @@ cl_col:
         ld      l, 0
         ld      b, 16
 cl_t:
-        ld      (hl), BAND
+        ld      (hl), TOPBAND
         inc     l
         djnz    cl_t
         ld      l, 240
@@ -438,6 +438,9 @@ cl_b:
         NREG    50h, 0FFh
         NREG    43h, 10h                ; the bands' dark blue
         NREG    40h, BAND
+        NREG    44h, 1
+        NREG    44h, 1
+        NREG    40h, TOPBAND            ; the top band: the same blue (red: sprites ran out)
         NREG    44h, 1
         NREG    44h, 1
         ret
@@ -1266,7 +1269,11 @@ dt_text:
         ld      a, (dt_bgin)        ; in the frame: black, or the menu's blue
         jr      dtt_s
 dtt_b:
+        ld      a, (dt_row)
+        cp      16
         ld      a, BAND
+        jr      nc, dtt_s
+        ld      a, TOPBAND
 dtt_s:
         ld      (dt_bg), a
 dt_char:

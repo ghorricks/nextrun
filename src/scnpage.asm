@@ -214,9 +214,7 @@ scn_stage:
         call    rd32                    ; its scenery list
         ld      (scn_ptr), hl
         ld      (scn_ptr+2), a
-        ld      a, (stage)
-        or      a
-        call    z, sl_init              ; stage 1: the start line
+        ; (sl_init, the arcade's start line, is not used: too much for the Next's sprites)
         ld      a, 1
         ld      (scn_live), a
         jp      rom_close
@@ -562,6 +560,10 @@ ss_w:
         ld      (ix+O_WIDE), a
         call    sa_dp
         ld      (ix+O_DP), a
+        call    sc_omit
+        ret     nz
+        ld      (ix+O_Z+2), 0           ; omitted on this stage: the slot stays free
+        ld      (ix+O_Z+3), 0
         ret
 ss_next:
         ld      hl, (ss_e)
@@ -616,6 +618,7 @@ sd_h0:
         ld      (pp), a
         call    sd_collect
         call    sd_sort
+        call    sd_band                 ; (after sd_assign, below: last frame's result)
         ld      a, (DBG_ON)
         or      a
         call    nz, dbg_text
@@ -1234,6 +1237,55 @@ sd_rows     DB  0
 sd_hbig     DB  0
 sd_fixed    DB  0
 
+; sa_full: an object that did not fit (sprites, patterns or frame cache): noted for the band
+sa_full:
+        ld      a, 1
+        ld      (scn_over), a
+        jp      sa_next
+
+; sd_band: the top band (layer 2 palette entry TOPBAND): red when last frame's sprites ran
+; out (something visible was left out), the border's blue when everything was drawn
+sd_band:
+        NREG    43h, 10h
+        NREG    40h, TOPBAND
+        ld      a, (scn_over)
+        or      a
+        jr      z, sb_blue
+        NREG    44h, 0A0h               ; red
+        NREG    44h, 0
+        ret
+sb_blue:
+        NREG    44h, 1                  ; dark blue (as BAND)
+        NREG    44h, 1
+        ret
+scn_over    DB  0
+
+; sc_omit: Z when object IX's type is in this stage's omit list (scn_omits: 8 types a stage,
+; 0 ends a list early). Filled in per stage from testing: types the Next can leave out.
+sc_omit:
+        ld      a, (stage)
+        add     a, a
+        add     a, a
+        add     a, a
+        ld      e, a
+        ld      d, 0
+        ld      hl, scn_omits
+        add     hl, de
+        ld      b, 8
+so_l:
+        ld      a, (hl)
+        or      a
+        jr      z, so_no
+        cp      (ix+O_TYPE)
+        ret     z
+        inc     hl
+        djnz    so_l
+so_no:
+        or      1                       ; NZ: keep it
+        ret
+scn_omits:                              ; stages 1-15 (the stage index order), types to omit
+        DS      15*8
+
 ; distance (z16 below) -> frame, scale: SIZE2 at z16 128 is its own size
 sv_tab      DW  24
             DB  4, 0
@@ -1338,6 +1390,8 @@ vis_at:                                 ; HL = vis + A * 22 (V_LEN), BC kept
 ; sd_assign: nearest first: sprites (from the top down), patterns (shared by
 ; objects with the same frame), palettes. Room runs out: the furthest go without.
 sd_assign:
+        xor     a
+        ld      (scn_over), a           ; 1: something visible was left out (the top band red)
         ld      a, SCN_HW
         ld      (hs_left), a
         xor     a
@@ -1369,7 +1423,7 @@ sa_t:
         ld      b, a
         ld      a, (hs_left)
         cp      b
-        jp      c, sa_next              ; no sprites left for it
+        jp      c, sa_full              ; no sprites left for it
         ; pattern: the same frame already given this time?
         ld      a, (fc_n)
         or      a
@@ -1398,7 +1452,7 @@ sa_fn:
 sa_new:
         ld      a, (fc_n)
         cp      16
-        jr      nc, sa_next
+        jp      nc, sa_full
         ld      a, (sa_n)
         ld      b, a
         ld      a, (pp_base)
@@ -1408,7 +1462,7 @@ sa_new:
         add     a, b
         cp      c
         jr      z, sa_room
-        jr      nc, sa_next             ; no pattern room
+        jp      nc, sa_full             ; no pattern room
 sa_room:
         ld      a, (fc_n)
         add     a, a

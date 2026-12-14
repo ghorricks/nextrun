@@ -15,3 +15,4 @@ DBG_ON      EQU 5E00h                   ; D key debug text: on (byte)
 DBG_TXT     EQU 5E10h                   ; its lines: DBG_LINES of DBG_W bytes (40 characters, 0)
 DBG_W       EQU 41
 DBG_LINES   EQU 6
+TOPBAND     EQU 48                      ; layer 2 palette entry of the top band (red: sprites ran out)
