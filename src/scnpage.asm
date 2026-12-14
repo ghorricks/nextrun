@@ -271,6 +271,16 @@ sl_z1:
         ld      (ix+O_YW+1), h
         ld      e, 10
         call    sl_rd16
+        ld      a, (ix+O_TYPE)          ; the crowd on the road (types 89h, 8Bh-8Fh): left out
+        cp      89h                     ; for now, so the banner, flag man, lights and signs
+        jr      z, sl_drop              ; get the sprites
+        cp      8Bh
+        jr      c, sl_keep
+        cp      90h
+        jr      nc, sl_keep
+sl_drop:
+        ld      hl, 0                   ; (z 0: a free slot)
+sl_keep:
         ld      (ix+O_Z), 0
         ld      (ix+O_Z+1), 0
         ld      (ix+O_Z+2), l
@@ -281,7 +291,8 @@ sl_z1:
         ld      de, 16
         add     hl, de
         pop     bc
-        djnz    sl_l
+        dec     b
+        jp      nz, sl_l
         ret
 sl_rd8:                                 ; A = byte at 2B70h entry + E
         ld      hl, (sl_a)
