@@ -528,8 +528,46 @@ cr_kx:                                  ; HL = 160 + k(HL - 252)
         add     hl, de
         ret
 
+; tp_lum: A = R + G + B of the 8-bit colour A (B doubled)
+tp_lum:
+        ld      b, a
+        rlca
+        rlca
+        rlca
+        and     7
+        ld      c, a
+        ld      a, b
+        rrca
+        rrca
+        and     7
+        add     a, c
+        ld      c, a
+        ld      a, b
+        and     3
+        add     a, a
+        add     a, c
+        ret
+
 ; tm_pal: the tilemap palette (cop_frame; TR_CUR in slot 7, interrupts off)
 tm_pal:
+        ; the bands' colour (31): the road's darker surface colour (entries 1, 2)
+        ld      a, (0E002h)
+        call    tp_lum
+        ld      d, a
+        ld      a, (0E004h)
+        call    tp_lum
+        ld      hl, 0E002h
+        cp      d
+        jr      nc, tp_d
+        ld      hl, 0E004h
+tp_d:
+        NREG    40h, BAND
+        ld      a, (hl)
+        ld      (bot_col), a
+        NREGA   44h
+        inc     hl
+        ld      a, (hl)
+        NREGA   44h
         ; tilemap palette: road 1's colours (entries 9-16) for the 4 patterns at 16v + 1
         NREG    43h, 30h
         xor     a
@@ -869,6 +907,7 @@ vpat        DB  0, 12, 15, 3
 vmap        DB  0, 0, 0, 3, 0, 0, 0, 2, 0, 0, 0, 2, 1, 1, 1, 2
 em_regs     DB  17h, 16h, 71h, 70h, 4Ah, 31h, 30h, 2Fh, 6Ch
 cop_ready   DB  0
+bot_col     DB  1                       ; the bands' colour (8-bit): the bottom border
 cf_sdef     DB  0                       ; cur holds a sky row's state
 top_col     DB  1, 1                    ; the top band's colour (NextReg 44h bytes)
 cop_tot     DW  312

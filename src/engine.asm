@@ -138,6 +138,8 @@ snd_fidx        DB 0                    ; NEXTRUN.DAT: the sound ROMs' first fil
 snd_n           DB 0
 scn_fidx        DB 0                    ; CPU 0's E000h-1FFFFh (scenery tables): first file page, count
 scn_n           DB 0
+hud_fidx        DB 0                    ; the arcade's HUD (2 pages): first file page, count
+hud_n           DB 0
 st_score        DS 4                    ; BCD, low byte first
 st_time         DB 0
 st_tsub         DB 0
@@ -284,6 +286,8 @@ no_dma:
         ld      hl, stats_new           ; score 0, time 75
         call    b0_call
         ld      hl, cop_init            ; the copper road: its rows in both buffers
+        call    b0_call
+        ld      hl, hud_init            ; the arcade's HUD tiles (NEXTRUN.DAT)
         call    b0_call
         ; game stack and IM2 table in bank 5 (always mapped while playing), clear of the
         ; code: table 7D00-7E00, jump at 7E7E, stack below 8000h
@@ -1029,11 +1033,6 @@ start_stage:
                                         ; car_x_pos > 0 is the left side)
         ld      a, 80h                  ; the wheel centred
         ld      (in_steer), a
-        ld      hl, LSTATE_A
-        ld      de, LSTATE_A+1
-        ld      bc, 511
-        ld      (hl), 0FFh
-        ldir
         ; road heights for the first frame: three road updates, as CannonBall does
         call    road_tick
         call    road_tick
@@ -1459,11 +1458,8 @@ update:
         ld      a, (frames)             ; no catching up for the time in the menu
         ld      (last_frames), a
         call    hud_reset
-        ld      hl, LSTATE_A            ; every sky line drawn again
-        ld      de, LSTATE_A+1
-        ld      bc, 511
-        ld      (hl), 0
-        ldir
+        ld      hl, hd_inval            ; the HUD drawn again in both buffers
+        call    b0_call
         ld      a, (mn_next)
         or      a
         jp      nz, next_stage
@@ -2046,6 +2042,7 @@ game_hi:
         INCLUDE "stats.asm"
         INCLUDE "pisnd.asm"
         INCLUDE "copinit.asm"
+        INCLUDE "hud.asm"
 data_end:
         IF      data_end > 0E000h
         .ERROR  bank 0 code and data run into the road code store

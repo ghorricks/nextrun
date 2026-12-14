@@ -16,6 +16,7 @@ PG_BLK      EQU 72
 PG_TL       EQU 88
 PG_WS       EQU 89
 PG_DIR      EQU 90
+PG_HUD      EQU 100                 ; the HUD pages (2), built by hz_hud
 
 WS_BASE     EQU 0000h               ; palette RAM after the boot copy (1024 words, LE)
 WS_PATCH    EQU 0800h               ; the stage palette patches' source (150h bytes, BE)
@@ -114,6 +115,22 @@ hb_snd:
         inc     a
         cp      PG_SND+SND_PAGES
         jr      nz, hb_snd
+        ; the arcade's HUD (as pack.hud_pages): directory 64h, file index after the sound
+        call    hz_hud
+        NREG    57h, PG_DIR
+        ld      a, (0E060h)
+        add     a, SND_PAGES
+        ld      (0E064h), a
+        ld      a, 2
+        ld      (0E065h), a
+        ld      a, PG_HUD
+        ld      (hb_pg), a
+        call    out_write_p
+        jp      c, hb_fail
+        ld      a, PG_HUD+1
+        ld      (hb_pg), a
+        call    out_write_p
+        jp      c, hb_fail
         ; the directory into its page (file page index HZ_FIRST - 1)
         call    map_std
         ld      bc, HZ_DSEEK_HI
@@ -990,6 +1007,78 @@ hc_have:
         pop     hl
         ld      (hl), a
         ret
+
+; hz_hud: pages PG_HUD-PG_HUD+1: text tiles 0-511's three planes (1000h each), the 8
+; text palettes as NextReg 44h pairs (3000h), CPU 0 8C04h (80h bytes, 3080h) and
+; BC3Eh (C0h bytes, 3100h)
+hz_hud:
+        ld      c, 0                    ; plane p: page PG_PLANE + 8p, its first 1000h
+hh_pl:
+        ld      a, c
+        add     a, a
+        add     a, a
+        add     a, a
+        add     a, PG_PLANE
+        NREGA   56h
+        ld      a, c                    ; to PG_HUD + p / 2, E000h + (p & 1) * 1000h
+        srl     a
+        add     a, PG_HUD
+        NREGA   57h
+        ld      a, c
+        and     1
+        add     a, a
+        add     a, a
+        add     a, a
+        add     a, a
+        add     a, 0E0h
+        ld      d, a
+        ld      e, 0
+        ld      hl, 0C000h
+        push    bc
+        ld      bc, 1000h
+        ldir
+        pop     bc
+        inc     c
+        ld      a, c
+        cp      3
+        jr      nz, hh_pl
+        ; palettes: 64 big-endian words from CPU 0 16ED8h
+        ld      hl, 6ED8h
+        ld      ix, hh_buf
+        ld      b, 64
+hh_pw:
+        push    bc
+        push    hl
+        ld      a, 1
+        call    c16                     ; HL = the colour word
+        call    nreg9_ix
+        pop     hl
+        inc     hl
+        inc     hl
+        pop     bc
+        djnz    hh_pw
+        ld      hl, 8C04h               ; the mini map table
+        ld      de, hh_buf+80h
+        ld      b, 80h
+        call    hh_cp
+        ld      hl, 0BC3Eh              ; the label blocks
+        ld      b, 0C0h
+        call    hh_cp
+        NREG    57h, PG_HUD+1
+        ld      hl, hh_buf
+        ld      de, 0F000h
+        ld      bc, 1C0h
+        ldir
+        ret
+hh_cp:                                  ; B bytes from CPU 0 0:HL to DE
+        xor     a
+        call    c8
+        ld      (de), a
+        inc     de
+        inc     hl
+        djnz    hh_cp
+        ret
+hh_buf      DS  1C0h
 
 ; hz_font: the arcade's font in the directory page: which of ASCII 32..95 it has (80h),
 ; its two text palettes' colours 1-7 (C0h), 1-bit glyphs (100h, 8 column bytes,

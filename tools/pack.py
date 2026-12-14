@@ -10,7 +10,7 @@ import struct
 import romdata
 
 PAGE = 0x2000
-DATA_FMT = 15                         # NEXTRUN.DAT format; the engine refuses other versions
+DATA_FMT = 16                         # NEXTRUN.DAT format; the engine refuses other versions
 DATA_FIRST, DATA_LAST = 40, 97
 CAR_PAGE0, CAR_INFO_PAGE = 91, 94
 HEIGHT_PAGE, COLOUR_PAGE, RUNS_PAGE, STAGE_PAGE0 = 40, 42, 44, 46
@@ -175,7 +175,32 @@ def horizon_pages(rom_path, rom0):
     d[0x60], d[0x61] = idx, len(snd) // PAGE
     for k in range(0, len(snd), PAGE):
         out.append(snd[k:k + PAGE])
+    idx += len(snd) // PAGE
+    # the arcade's HUD (directory 64h: file page index, count): text-layer tiles 0-511
+    # as their 3 bit planes (1000h each), its 8 text palettes (3000h, NextReg 44h
+    # pairs), the mini map's tile table (3080h, CPU 0 8C04h) and the HUD label
+    # blocks (3100h, CPU 0 BC3Eh); drawn by the game (hud.asm)
+    hud = hud_pages(rom_path, rom0)
+    d[0x64], d[0x65] = idx, len(hud) // PAGE
+    for k in range(0, len(hud), PAGE):
+        out.append(hud[k:k + PAGE])
     return [bytes(d)] + out
+
+
+HUD_PAL_ADDR, HUD_MAP_ADDR, HUD_TXT_ADDR = 0x16ED8, 0x8C04, 0xBC3E
+
+
+def hud_pages(rom_path, rom0):
+    import horizon
+    planes = horizon.load_tiles(rom_path)
+    h = bytearray(2 * PAGE)
+    for p in range(3):
+        h[p * 0x1000:(p + 1) * 0x1000] = planes[p][0:0x1000]
+    for i in range(64):
+        h[0x3000 + 2 * i:0x3002 + 2 * i] = nreg9(romdata.sega_colour(rom0.r16(HUD_PAL_ADDR + 2 * i, False)))
+    h[0x3080:0x3100] = rom0.b[HUD_MAP_ADDR:HUD_MAP_ADDR + 0x80]
+    h[0x3100:0x31C0] = rom0.b[HUD_TXT_ADDR:HUD_TXT_ADDR + 0xC0]
+    return bytes(h)
 
 
 def write_dat(pages, path):

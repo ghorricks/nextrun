@@ -1,0 +1,767 @@
+; ---------------------------------------------------------------------------
+; Next-Run: the arcade's HUD (bank 0, through b0_call), after CannonBall's OHud.
+;
+; The arcade draws its HUD with text-layer tiles (8x8, 3 bit planes, 8 palettes of 8).
+; The converter puts tiles 0-511's planes, the palettes, the mini map table and the
+; label blocks from the player's ROMs in two NEXTRUN.DAT pages (PG_HUDT). Here a
+; copy of the text layer's HUD rows (arcade rows 1-2: the top band, 25-26: the bottom
+; band) holds tile words as the arcade writes them; a cell that changes is drawn into
+; each Layer 2 buffer once (dirty bits A, B). Palettes: 2 and 3 are the font's 17-30;
+; the others at PMAP (entries free with the copper road).
+; ---------------------------------------------------------------------------
+
+PG_HUDT     EQU 214                     ; the HUD pages: slots 0-1 while drawing
+HTXT        EQU 6800h                   ; 4 rows x 40 tile words (bank 5)
+HDIRTY      EQU 6940h                   ; 160: bit 0 buffer A, bit 1 buffer B to draw
+HP_PAL      EQU 3000h                   ; in the pages (slots 0-1)
+HP_MAP      EQU 3080h
+HP_TXT      EQU 3100h
+
+; hud_init: the HUD pages from NEXTRUN.DAT, the palettes; everything drawn again
+hud_init:
+        ld      a, (hud_fidx)
+        or      a
+        ret     z
+        ld      b, 2
+        ld      c, PG_HUDT
+        call    load_pages
+        ld      a, 1
+        ld      (hud_ok), a
+        NREG    50h, PG_HUDT
+        NREG    51h, PG_HUDT+1
+        NREG    43h, 10h
+        ld      hl, hpal_n
+hi_p:
+        ld      a, (hl)                 ; palette p -> its first entry
+        cp      0FFh
+        jr      z, hi_pd
+        ld      c, a
+        inc     hl
+        ld      a, (hl)
+        inc     hl
+        NREGA   40h
+        push    hl
+        ld      l, c                    ; HP_PAL + p * 16 + 2 (colours 1-7)
+        ld      h, 0
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        ld      de, HP_PAL+2
+        add     hl, de
+        ld      b, 14
+hi_c:
+        ld      a, (hl)
+        NREGA   44h
+        inc     hl
+        djnz    hi_c
+        pop     hl
+        jr      hi_p
+hi_pd:
+        NREG    50h, 0FFh
+        NREG    51h, 0FFh
+        ; fall into hud_clear
+; hud_clear: every cell empty and to be drawn in both buffers; labels again
+hud_clear:
+        ld      hl, HTXT
+        ld      de, HTXT+1
+        ld      bc, 320-1
+        ld      (hl), 0
+        ldir
+        ld      a, 1
+        ld      (hud_lbl), a
+hd_inval:
+        ld      hl, HDIRTY
+        ld      de, HDIRTY+1
+        ld      bc, 160-1
+        ld      (hl), 3
+        ldir
+        ret
+
+; hud_update: this frame's values into the cells, then the changed cells drawn
+hud_update:
+        ld      a, (hud_ok)
+        or      a
+        ret     z
+        NREG    50h, PG_HUDT
+        NREG    51h, PG_HUDT+1
+        ld      a, (hud_lbl)
+        or      a
+        call    nz, hu_labels
+        ; time: the big digits, columns 7-8 (blank tens of 0)
+        ld      a, (st_time)
+        call    bin_dig
+        ld      bc, 0007h
+        ld      hl, 8C80h
+        call    hu_big
+        ; score: 8 digits, row 1 columns 16-23, leading zeros blank
+        ld      hl, st_score+3
+        ld      bc, 0110h
+        ld      a, 0
+        ld      (hu_seen), a
+        ld      d, 4
+hu_sc:
+        push    de
+        ld      a, (hl)
+        rrca
+        rrca
+        rrca
+        rrca
+        call    hu_sd
+        pop     de
+        push    de
+        ld      a, d
+        dec     a                       ; the last digit: always
+        jr      nz, hu_s1
+        ld      a, 1
+        ld      (hu_seen), a
+hu_s1:
+        ld      a, (hl)
+        call    hu_sd
+        dec     hl
+        pop     de
+        dec     d
+        jr      nz, hu_sc
+        ; lap: m ' s s " c c at row 1 columns 30-36
+        ld      bc, 011Eh
+        ld      a, (st_lm)
+        call    hu_lapd
+        ld      de, 835Eh
+        call    hud_put
+        ld      a, (st_ls)
+        call    bin_dig
+        push    de
+        ld      a, e
+        call    hu_lapd
+        pop     de
+        ld      a, d
+        call    hu_lapd
+        ld      de, 835Fh
+        call    hud_put
+        ld      a, (st_lc)
+        call    bin_dig
+        push    de
+        ld      a, e
+        call    hu_lapd
+        pop     de
+        ld      a, d
+        call    hu_lapd
+        ; speed: big digits, bottom columns 3-5 (blank leading zeros)
+        ld      hl, (speed)
+        ld      e, 0
+hu_h:
+        ld      bc, -100
+        add     hl, bc
+        jr      nc, hu_hd
+        inc     e
+        jr      hu_h
+hu_hd:
+        ld      bc, 100
+        add     hl, bc
+        push    de
+        ld      a, l
+        call    bin_dig                 ; E tens, D ones
+        pop     bc                      ; C hundreds
+        ld      a, c
+        or      a
+        jr      nz, hu_v3
+        ld      a, e
+        or      a
+        jr      nz, hu_v2
+        ld      e, 0FFh                 ; (tens blank too)
+hu_v2:
+        ld      c, 0FFh
+hu_v3:
+        push    de
+        ld      a, c
+        ld      bc, 0203h
+        ld      hl, 8C60h
+        call    hu_one
+        pop     de
+        push    de
+        ld      a, e
+        ld      bc, 0204h
+        ld      hl, 8C60h
+        call    hu_one
+        pop     de
+        ld      a, d
+        ld      bc, 0205h
+        ld      hl, 8C60h
+        call    hu_one
+        ; gear: H (green) or L (grey) at row 3 column 9
+        ld      de, 844Ch
+        ld      a, (gear)
+        or      a
+        jr      z, hu_g
+        ld      de, 9248h
+hu_g:
+        ld      bc, 0309h
+        call    hud_put
+        ; revs from speed and gear (0-20), the bar at row 3 columns 11-20
+        call    hu_revs
+        ; frames per second (F): row 3 columns 23-24, the font's grey
+        call    fps_shown
+        ld      bc, 0317h
+        cp      0FEh
+        jr      nz, hu_f
+        ld      de, 0
+        call    hud_put
+        ld      de, 0
+        call    hud_put
+        jr      hu_st
+hu_f:
+        call    bin_dig
+        push    de
+        ld      a, e
+        add     a, 30h
+        ld      e, a
+        ld      d, 84h
+        call    hud_put
+        pop     de
+        ld      a, d
+        add     a, 30h
+        ld      e, a
+        ld      d, 84h
+        call    hud_put
+hu_st:
+        ; stage number: row 3 column 35, green
+        ld      a, (stage_off)
+        rrca
+        rrca
+        rrca
+        and     7
+        add     a, 31h
+        ld      e, a
+        ld      d, 92h
+        ld      bc, 0323h
+        call    hud_put
+        ; the mini map: 2 x 2 tiles at columns 37-38 for the route so far
+        call    hu_route
+        call    hud_flush
+        NREG    50h, 0FFh
+        NREG    51h, 0FFh
+        ret
+
+; hu_big: A = 0-99 as two big digits (2 rows) at row B, column C (word base HL)
+hu_big:
+        push    hl
+        push    bc
+        call    bin_dig
+        pop     bc
+        pop     hl
+        ld      a, e
+        or      a
+        jr      nz, hb_t
+        ld      a, 0FFh
+hb_t:
+        push    de
+        push    hl
+        call    hu_one
+        pop     hl
+        pop     de
+        ld      a, d
+        ; fall into hu_one
+; hu_one: digit A (FFh: blank) as tile words HL + 2A (row B) and + 1 (row B + 1), column C
+hu_one:
+        push    bc
+        cp      0FFh
+        ld      de, 0
+        jr      z, ho_b
+        add     a, a
+        ld      e, a
+        ld      d, 0
+        add     hl, de
+        ex      de, hl
+ho_b:
+        push    de
+        call    hud_put
+        pop     de
+        pop     bc
+        ld      a, d
+        or      e
+        jr      z, ho_z
+        inc     de
+ho_z:
+        inc     b
+        call    hud_put
+        dec     b
+        ret
+
+; hu_sd: score digit A (low 4 bits) at B, C; C + 1. Blank (8020h) until the first
+; non-zero digit (hu_seen)
+hu_sd:
+        and     0Fh
+        ld      e, a
+        ld      a, (hu_seen)
+        or      e
+        ld      (hu_seen), a
+        ld      d, 80h
+        ld      a, e
+        ld      e, 20h
+        jr      z, hsd_p
+        add     a, 30h
+        ld      e, a
+        ld      d, 85h
+hsd_p:
+        push    hl
+        call    hud_put
+        pop     hl
+        ret
+; hu_lapd: lap digit A at B, C; C + 1
+hu_lapd:
+        ld      e, a
+        ld      d, 82h
+        set     4, e
+        set     5, e                    ; 8230h | digit
+        jp      hud_put
+
+; hu_revs: the rev counter (CannonBall draw_rev_counter): 10 cells of two segments;
+; segments lit = speed * 20 / 190 (low gear) or / 300 (high)
+hu_revs:
+        ld      hl, (speed)
+        ld      a, (gear)
+        or      a
+        ld      a, 27                   ; 20 / 190 * 256
+        jr      z, hr_k
+        ld      a, 17                   ; 20 / 300 * 256
+hr_k:
+        ld      d, l
+        ld      e, a
+        MULDE
+        ld      c, d
+        ld      d, h
+        ld      e, a
+        MULDE
+        ld      a, e
+        add     a, c                    ; (speed * k) >> 8
+        cp      21
+        jr      c, hr_c
+        ld      a, 20
+hr_c:
+        ld      (hr_v), a
+        ld      bc, 030Bh
+        ld      l, 1                    ; i = 2k + 1
+huhr_l:
+        ld      a, l                    ; colour: i >= 14 red, i <= 9 white, else green
+        ld      d, 86h
+        cp      14
+        jr      nc, hr_col
+        ld      d, 84h
+        cp      10
+        jr      c, hr_col
+        ld      d, 82h
+hr_col:
+        ld      a, (hr_v)
+        cp      l
+        ld      e, 0FDh                 ; revs > i: both lit
+        jr      z, hr_one
+        jr      nc, hr_put
+        ld      de, 8520h               ; off (white)
+        jr      hr_put
+hr_one:
+        ld      e, 0FEh                 ; revs = i: one lit
+hr_put:
+        set     0, d                    ; (tiles 1FDh, 1FEh, 120h: bit 8)
+        push    hl
+        call    hud_put
+        pop     hl
+        inc     l
+        inc     l
+        ld      a, l
+        cp      21
+        jr      c, huhr_l
+        ret
+hr_v        DB  0
+
+; hu_route: route info (CannonBall ostats.route_info): stage * 10h plus, for each
+; split taken to the left at row k, 8 >> k; its mini map tiles (HP_MAP)
+hu_route:
+        ld      a, (stage_off)
+        ld      c, a
+        rrca
+        rrca
+        rrca
+        and     7
+        ld      b, a                    ; row
+        add     a, a
+        add     a, a
+        add     a, a
+        add     a, a
+        ld      e, a                    ; route info
+        ld      hl, route_hist
+        ld      d, 8                    ; 8 >> k
+        ld      a, b
+        or      a
+        jr      z, hr_now
+hr_k2:
+        push    bc
+        ld      a, (hl)
+        inc     hl
+        ld      c, (hl)
+        cp      c
+        jr      z, hr_n
+        ld      a, e
+        add     a, d
+        ld      e, a
+hr_n:
+        srl     d
+        pop     bc
+        djnz    hr_k2
+hr_now:
+        ld      a, c                    ; this row: the column now past its start?
+        and     7
+        cp      (hl)
+        jr      z, hr_e
+        ld      a, e
+        add     a, d
+        ld      e, a
+hr_e:
+        ld      a, e
+        cp      50h
+        jr      c, hr_m
+        ld      a, 4Fh
+hr_m:
+        ld      e, a
+        ld      d, 0
+        ld      hl, rmap
+        add     hl, de
+        ld      a, (hl)
+        add     a, a
+        add     a, a
+        ld      l, a
+        ld      h, HP_MAP/256
+        ld      de, HP_MAP AND 0FFh
+        add     hl, de
+        ld      bc, 0225h
+        call    hr_t
+        call    hr_t
+        ld      bc, 0325h
+        call    hr_t
+hr_t:
+        ld      e, (hl)
+        inc     hl
+        ld      d, 8Bh
+        push    hl
+        call    hud_put
+        pop     hl
+        ret
+; CannonBall OHud::setup_mini_map: route info -> the map's tile block
+rmap        DB  0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+            DB  1,1,1,1,1,1,1,1,2,2,2,2,2,2,2,2
+            DB  3,3,3,3,4,4,4,4,5,5,5,5,6,6,6,6
+            DB  7,7,8,8,9,9,10,10,11,11,12,12,13,13,14,14
+            DB  15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30
+
+; hu_labels: the label blocks (as OHud::blit_text1) into the cells
+hu_labels:
+        xor     a
+        ld      (hud_lbl), a
+        ld      hl, hlbl
+huhl_n:
+        ld      a, (hl)
+        cp      0FFh
+        ret     z
+        inc     hl
+        push    hl
+        ld      l, a
+        ld      h, 0
+        ld      de, HP_TXT
+        add     hl, de
+        inc     hl
+        inc     hl
+        ld      d, (hl)                 ; destination: text RAM offset (big-endian)
+        inc     hl
+        ld      e, (hl)
+        inc     hl
+        inc     hl
+        ld      a, (hl)                 ; count - 1
+        inc     a
+        ld      (hl_c), a
+        inc     hl
+        ld      a, (hl)                 ; attribute byte
+        ld      (hl_a), a
+        inc     hl
+        inc     hl
+        push    hl
+        ; row = offset >> 7: 1, 2 -> 0, 1; 25, 26 -> 2, 3. Column = (offset & 7Fh) / 2 - 24
+        ld      a, e
+        and     7Fh
+        srl     a
+        sub     24
+        ld      c, a
+        ld      a, e
+        rla
+        ld      a, d
+        rla
+        cp      25
+        jr      c, hl_r
+        sub     22
+hl_r:
+        dec     a
+        ld      b, a
+        pop     hl
+hl_t:
+        ld      e, (hl)
+        inc     hl
+        ld      a, (hl_a)
+        ld      d, a
+        push    hl
+        call    hud_put
+        pop     hl
+        ld      a, (hl_c)
+        dec     a
+        ld      (hl_c), a
+        jr      nz, hl_t
+        pop     hl
+        jr      huhl_n
+; label blocks (offsets from BC3Eh): SCORE, TIME, KPH, STAGE, LAP (two rows each)
+hlbl        DB  00h, 0Eh, 1Ch, 28h, 34h, 40h, 4Ch, 5Ah, 9Ch, 0A8h, 0FFh
+hl_c        DB  0
+hl_a        DB  0
+
+; hud_put: tile word DE into the cell at row B, column C (C + 1 after)
+hud_put:
+        push    bc
+        ld      a, b                    ; cell = row * 40 + column
+        add     a, a
+        add     a, a
+        add     a, b
+        add     a, a
+        add     a, a
+        add     a, a
+        add     a, c
+        ld      l, a
+        ld      h, 0
+        push    hl
+        add     hl, hl
+        ld      bc, HTXT
+        add     hl, bc
+        ld      a, (hl)
+        cp      e
+        jr      nz, hp_ch
+        inc     hl
+        ld      a, (hl)
+        cp      d
+        jr      z, hp_same
+        dec     hl
+hp_ch:
+        ld      (hl), e
+        inc     hl
+        ld      (hl), d
+        pop     hl
+        ld      bc, HDIRTY
+        add     hl, bc
+        ld      (hl), 3
+        pop     bc
+        inc     c
+        ret
+hp_same:
+        pop     hl
+        pop     bc
+        inc     c
+        ret
+
+; hud_flush: the cells this buffer still has to draw
+hud_flush:
+        ld      a, (back_bank)
+        cp      L2_BANK_A
+        ld      a, 1
+        jr      z, hf_b
+        inc     a
+hf_b:
+        ld      (hf_bit), a
+        ld      hl, HDIRTY
+        ld      bc, 0                   ; B row, C column
+hf_l:
+        ld      a, (hf_bit)
+        and     (hl)
+        jr      z, huhf_n
+        ld      a, (hf_bit)
+        cpl
+        and     (hl)
+        ld      (hl), a
+        push    hl
+        push    bc
+        call    hc_draw
+        pop     bc
+        pop     hl
+huhf_n:
+        inc     hl
+        inc     c
+        ld      a, c
+        cp      40
+        jr      c, hf_l
+        ld      c, 0
+        inc     b
+        ld      a, b
+        cp      4
+        jr      c, hf_l
+        ret
+hf_bit      DB  0
+
+; hc_draw: the cell at row B, column C into the back buffer
+hc_draw:
+        ld      a, b                    ; rows 0, 8, 240, 248; background
+        ld      e, TOPBAND
+        cp      2
+        jr      c, hc_rb
+        ld      e, BAND
+        add     a, 28
+hc_rb:
+        add     a, a
+        add     a, a
+        add     a, a
+        ld      (hc_r), a
+        ld      a, e
+        ld      (hc_bg), a
+        ld      a, b                    ; the word
+        add     a, a
+        add     a, a
+        add     a, b
+        add     a, a
+        add     a, a
+        add     a, a
+        add     a, c
+        ld      l, a
+        ld      h, 0
+        add     hl, hl
+        ld      de, HTXT
+        add     hl, de
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        ld      a, (back_bank)          ; its 8 columns: page 2 * bank + c / 4, slot 7
+        add     a, a
+        ld      b, a
+        ld      a, c
+        srl     a
+        srl     a
+        add     a, b
+        NREGA   57h
+        ld      a, c
+        and     3
+        add     a, a
+        add     a, a
+        add     a, a
+        add     a, 0E0h
+        ld      (hc_hi), a
+        ld      a, d
+        and     1
+        or      e
+        jr      nz, hc_t
+        ld      a, (hc_hi)              ; empty: the background
+        ld      h, a
+        ld      c, 8
+hcb_x:
+        ld      a, (hc_r)
+        ld      l, a
+        ld      a, (hc_bg)
+        ld      b, 8
+hcb_y:
+        ld      (hl), a
+        inc     l
+        djnz    hcb_y
+        inc     h
+        dec     c
+        jr      nz, hcb_x
+        ret
+hc_t:
+        ld      a, d                    ; palette (word >> 9) & 7 -> its entries
+        srl     a
+        and     7
+        ld      l, a
+        ld      h, 0
+        push    de
+        ld      de, pmap
+        add     hl, de
+        ld      a, (hl)
+        ld      (hc_pb), a
+        pop     hl                      ; tile (word & 1FFh) * 8: its rows in plane 0
+        ld      a, h
+        and     1
+        ld      h, a
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        ld      (hc_po), hl
+        ld      b, 0
+hc_y:
+        ld      hl, (hc_po)
+        ld      e, b
+        ld      d, 0
+        add     hl, de
+        ld      a, (hl)
+        ld      (hc_b0), a
+        set     4, h
+        ld      a, (hl)
+        ld      (hc_b1), a
+        res     4, h
+        set     5, h
+        ld      a, (hl)
+        ld      (hc_b2), a
+        ld      a, (hc_r)
+        add     a, b
+        ld      l, a
+        ld      a, (hc_hi)
+        ld      h, a
+        ld      c, 8
+hc_x:
+        push    hl
+        xor     a
+        ld      hl, hc_b2
+        sla     (hl)
+        rla
+        dec     hl
+        sla     (hl)
+        rla
+        dec     hl
+        sla     (hl)
+        rla
+        pop     hl
+        or      a
+        jr      nz, hc_c
+        ld      a, (hc_bg)
+        jr      hc_w
+hc_c:
+        ld      e, a
+        ld      a, (hc_pb)
+        add     a, e
+hc_w:
+        ld      (hl), a
+        inc     h
+        dec     c
+        jr      nz, hc_x
+        inc     b
+        ld      a, b
+        cp      8
+        jr      nz, hc_y
+        ret
+hc_r        DB  0
+hc_bg       DB  0
+hc_hi       DB  0
+hc_pb       DB  0
+hc_po       DW  0
+hc_b0       DB  0
+hc_b1       DB  0
+hc_b2       DB  0
+
+; text palette p -> Layer 2 entries (first - 1); 2 and 3 are the font's 17-30
+pmap        DB  32, 39, 16, 23, 48, 55, 68, 84
+hpal_n      DB  0, 33, 1, 40, 4, 49, 5, 56, 6, 69, 7, 85, 0FFh
+
+; bin_dig: A (0-99) -> E tens, D ones
+bin_dig:
+        ld      e, 0
+bd_l:
+        cp      10
+        jr      c, bd_d
+        sub     10
+        inc     e
+        jr      bd_l
+bd_d:
+        ld      d, a
+        ret
+
+hud_ok      DB  0
+hud_lbl     DB  0
+hu_seen     DB  0

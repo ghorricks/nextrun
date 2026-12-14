@@ -63,51 +63,9 @@ route_next:
         ld      (hl), a
         ret
 
-; stage_hud: "STAGE n" and the route map in both screens
+; stage_hud: the stage number is in the arcade's HUD now (hud.asm)
 stage_hud:
-        ld      a, (back_bank)
-        push    af
-        ld      a, L2_BANK_A
-        call    sh_one
-        ld      a, L2_BANK_B
-        call    sh_one
-        pop     af
-        ld      (back_bank), a
-        NREG    50h, 0FFh
-        ld      a, 4
-        ld      (dt_row), a
         ret
-sh_one:
-        ld      (back_bank), a
-        add     a, a
-        ld      (sh_base), a
-        ; wipe x 248-319, rows 240-255
-        ld      de, 248
-sh_w:
-        call    sh_col
-        ld      b, 16
-        ld      l, 240
-sh_wr:
-        ld      (hl), BAND
-        inc     l
-        djnz    sh_wr
-        inc     de
-        ld      a, e
-        cp      320-256
-        jr      nz, sh_w
-        ; STAGE n (the row of the pyramid), bottom right
-        ld      a, (stage_off)
-        rrca
-        rrca
-        rrca
-        and     7
-        add     a, '1'
-        ld      (s_stg+6), a
-        ld      a, 244
-        ld      (dt_row), a
-        ld      hl, s_stg
-        ld      de, 320-8-7*8
-        jp      draw_text
 
 ; sh_plot: pixel colour C at x = DE (< 256), row A
 sh_plot:

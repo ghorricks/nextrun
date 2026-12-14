@@ -152,9 +152,9 @@ ld_hz:
         ld      de, hz_dir
         ld      bc, 30
         ldir
-        ld      hl, 0E060h              ; the sound ROMs' and the scenery tables' file pages
+        ld      hl, 0E060h              ; the sound ROMs', the scenery tables' and the HUD's file pages
         ld      de, snd_fidx
-        ld      bc, 4
+        ld      bc, 6
         ldir
         NREG    56h, 0                  ; the arcade's font over the stand-in (bank 0)
         ld      hl, 0E080h

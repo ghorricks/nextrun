@@ -435,7 +435,7 @@ dr_t0:
         ldi
         jp      emit
 dr_hb:
-        ld      a, 01h                  ; below the picture: the bands' dark blue
+        ld      a, (bot_col)            ; below the picture: the bands' colour
         ld      (des+4), a
         jp      emit
 

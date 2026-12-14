@@ -349,7 +349,26 @@ stats_next:
         ld      a, 9Dh                  ; voice: checkpoint
         call    pi_cmd
 sn_s:
+        ; checkpoint: time extended by the arcade's amount for this stage (normal
+        ; difficulty, OStats::TIME by stage_off), at most 99
+        ld      a, (stage_off)
+        ld      e, a
+        ld      d, 0
+        ld      hl, cp_time
+        add     hl, de
+        ld      a, (st_time)
+        add     a, (hl)
+        cp      100
+        jr      c, sn_t
+        ld      a, 99
+sn_t:
+        ld      (st_time), a
         jp      stats_stage
+cp_time     DB  75, 0, 0, 0, 0, 0, 0, 0
+            DB  65, 62, 0, 0, 0, 0, 0, 0
+            DB  55, 60, 60, 0, 0, 0, 0, 0
+            DB  65, 62, 60, 65, 0, 0, 0, 0
+            DB  56, 56, 56, 56, 56, 0, 0, 0
 
 ; pi_cmd: sound command A
 pi_cmd:

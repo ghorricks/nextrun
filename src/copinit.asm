@@ -4,7 +4,7 @@
 
 ; cop_init: the frame's line count, the copper cleared and started, the road rows
 cop_init:
-        ld      hl, LSTATE_A            ; (the horizon still marks sky lines here)
+        ld      hl, 4500h               ; (the horizon still marks sky lines: a spare area)
         ld      (lstate), hl
         ld      hl, 0
         ld      (cl_max), hl
