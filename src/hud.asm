@@ -198,9 +198,9 @@ hu_g:
         call    hud_put
         ; revs from speed and gear (0-20), the bar at row 3 columns 11-20
         call    hu_revs
-        ; frames per second (F): row 3 columns 23-24, the font's grey
+        ; frames per second (F): row 3 columns 0-1, the font's grey
         call    fps_shown
-        ld      bc, 0317h
+        ld      bc, 0300h               ; (bottom left, before the speed)
         cp      0FEh
         jr      nz, hu_f
         ld      de, 0
