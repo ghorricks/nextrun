@@ -34,6 +34,20 @@ cf_s:
         NREG    44h, 1
         ld      a, 64
         ld      (cf_ix), a
+        ld      a, (SKYCOL)             ; the top band: the sky's top colour (9-bit)
+        and     3Fh
+        add     a, 64
+        add     a, a
+        ld      l, a
+        ld      h, 0E0h
+        jr      nc, cf_tb
+        inc     h
+cf_tb:
+        ld      a, (hl)
+        ld      (top_col), a
+        inc     hl
+        ld      a, (hl)
+        ld      (top_col+1), a
         ld      hl, vpat
 cf_blk:
         ld      a, (cf_ix)
@@ -70,18 +84,33 @@ cf_cl:
         cp      128
         jr      nz, cf_blk
         ei
-        ; the road shown: road 1 when only it is kept (split), else road 0
+        ; the road shown (one only): the kept one at a split, else the one nearer the car
+        ld      a, (road_ctrl)
+        cp      2
+        jr      z, cf_r0
+        cp      3
+        jr      z, cf_r1
+        ld      hl, (co0)
+        bit     7, h
+        call    nz, neg_hl
+        push    hl
+        ld      hl, (co1)
+        bit     7, h
+        call    nz, neg_hl
+        pop     de
+        or      a
+        sbc     hl, de                  ; |co1| - |co0|
+        jr      nc, cf_r0
+cf_r1:
+        ld      hl, (co1)
+        ld      a, (road_ctrl)          ; modes 1 and 3: road 1 mirrored
+        and     1
+        jr      cf_rs
+cf_r0:
         ld      hl, (co0)
         xor     a
-        ld      b, a
-        ld      a, (road_ctrl)
-        cp      3
-        jr      nz, cf_r0
-        ld      hl, (co1)
-        ld      b, 1
-cf_r0:
+cf_rs:
         ld      (cf_co), hl
-        ld      a, b
         ld      (cf_inv), a
         ; the first road line
         ld      hl, LINE_SEL
@@ -539,6 +568,7 @@ vpat        DB  0, 12, 15, 3
 vmap        DB  0, 0, 0, 3, 0, 0, 0, 2, 0, 0, 0, 2, 1, 1, 1, 2
 em_regs     DB  17h, 16h, 71h, 70h, 4Ah
 cop_ready   DB  0
+top_col     DB  1, 1                    ; the top band's colour (NextReg 44h bytes)
 cop_tot     DW  312
 cl_max      DW  0
 ci_n        DW  0

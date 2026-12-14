@@ -1310,8 +1310,10 @@ sb_pal:
         NREG    44h, 0
         ret
 sb_blue:
-        NREG    44h, 1                  ; dark blue (as BAND)
-        NREG    44h, 1
+        ld      a, (top_col)            ; the sky's top colour (cop_frame)
+        NREGA   44h
+        ld      a, (top_col+1)
+        NREGA   44h
         ret
 scn_over    DB  0
 

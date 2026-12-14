@@ -335,7 +335,23 @@ cr_mp:
         or      a
         sbc     hl, de
         jp      nz, cr_col
-        ; spans[j] = sl, sr
+        ; spans[j]: the road's columns [160 + k(lo - 252), 160 + k(hi - 252)), past the
+        ; row's ends for the widest rows (the clip window then finds the screen's edge)
+        ld      hl, 0
+        ld      (rb_sl), hl
+        ld      (rb_sr), hl
+        ld      a, (ix+4)
+        or      a
+        jr      z, cr_sp
+        ld      l, (ix+0)
+        ld      h, (ix+1)
+        call    cr_kx
+        ld      (rb_sl), hl
+        ld      l, (ix+2)
+        ld      h, (ix+3)
+        call    cr_kx
+        ld      (rb_sr), hl
+cr_sp:
         ld      a, (rb_j)
         ld      l, a
         ld      h, 0
@@ -359,6 +375,14 @@ cr_mp:
         jp      nz, cr_row
         NREG    50h, 0FFh
         NREG    51h, 0FFh
+        ret
+
+cr_kx:                                  ; HL = 160 + k(HL - 252)
+        ld      de, -252
+        add     hl, de
+        call    kmul
+        ld      de, 160
+        add     hl, de
         ret
 
 ; cur_line: HL = the video line now (NextReg 1Eh-1Fh)

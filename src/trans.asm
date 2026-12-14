@@ -91,20 +91,26 @@ pal_build:
         NREG    50h, 0FFh
         ret
 
-; pal_write_cur: entries 0-16, 32-47, 64-127 from TR_CUR (page 95 in slot 7)
+; pal_write_cur: entries 1-16 and 32-47 from TR_CUR (page 95 in slot 7). Copper road:
+; entry 0 stays transparent and 64-127 hold the road's stripe blocks (cop_frame); the
+; sky is the copper's fallback colour, read from TR_CUR.
 pal_write_cur:
+        ld      a, i                    ; interrupts held off (the interrupt may select
+        push    af                      ; another palette), then as they were
+        di
         NREG    43h, 10h
-        NREG    40h, 0
-        ld      hl, TR_CUR
-        ld      b, 34
+        NREG    40h, 1
+        ld      hl, TR_CUR+2
+        ld      b, 32
         call    pw_out
         NREG    40h, 32
         ld      hl, TR_CUR+64
         ld      b, 32
         call    pw_out
-        NREG    40h, 64
-        ld      hl, TR_CUR+128
-        ld      b, 128
+        pop     af
+        ret     po
+        ei
+        ret
 pw_out:
         ld      a, (hl)
         NREGA   44h
