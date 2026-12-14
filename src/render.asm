@@ -148,6 +148,73 @@ copy_colours:
 
 ; hscroll for road with car offset in DE: HL = h(sel)
 ;   h = (rx == 3210h ? 0 : (co * sel) >> 9) + (rx >> 6)
+; hs_mul: HL = (DE * BC) >> 9, rounded down (as an arithmetic shift of the product): DE
+; signed, BC = a road line 0-511. Two hardware multiplies instead of the general smul16.
+hs_mul:
+        ld      a, b
+        ld      (hm_sh), a              ; line bit 8
+        ld      a, d
+        ld      (hm_sg), a              ; sign
+        bit     7, d
+        jr      z, hm_p
+        xor     a
+        sub     e
+        ld      e, a
+        sbc     a, a
+        sub     d
+        ld      d, a
+hm_p:
+        ld      (hm_co), de             ; |co|
+        ld      a, c                    ; line bits 0-7
+        ld      h, d
+        ld      d, e
+        ld      e, a
+        MULDE                           ; lo(co) * line
+        ld      (hm_t0), de
+        ld      d, h
+        ld      e, a
+        MULDE                           ; hi(co) * line
+        ld      hl, (hm_t0)
+        ld      a, h
+        add     a, e
+        ld      h, a
+        ld      a, d
+        adc     a, 0
+        ld      c, a                    ; product C:H:L
+        ld      a, (hm_sh)
+        or      a
+        jr      z, hm_n
+        ld      de, (hm_co)             ; line bit 8: + co << 8
+        ld      a, h
+        add     a, e
+        ld      h, a
+        ld      a, c
+        adc     a, d
+        ld      c, a
+hm_n:
+        ld      a, (hm_sg)
+        bit     7, a
+        jr      nz, hm_neg
+        srl     c                       ; >> 9
+        rr      h
+        ld      l, h
+        ld      h, c
+        ret
+hm_neg:
+        ld      de, 511                 ; -(p >> 9) rounded down: -((p + 511) >> 9)
+        add     hl, de
+        ld      a, c
+        adc     a, 0
+        srl     a
+        rr      h
+        ld      l, h
+        ld      h, a
+        jp      neg_hl
+hm_sh   DB      0
+hm_sg   DB      0
+hm_co   DW      0
+hm_t0   DW      0
+
 hscroll:
         push    de
         ld      hl, (rsel)
@@ -166,14 +233,7 @@ hscroll:
         ld      hl, 0
         jr      z, hs_add
         ld      bc, (rsel)
-        call    smul16                  ; DE:HL = co * sel
-        ; >> 9: bits 9..24
-        ld      l, h
-        ld      h, e
-        ld      a, d                    ; now D:H:L = bits 8..31 as (A,H,L)
-        sra     a
-        rr      h
-        rr      l
+        call    hs_mul                  ; HL = (co * sel) >> 9
 hs_add:
         ex      de, hl
         ld      hl, (hs_rx)

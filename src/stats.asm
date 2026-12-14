@@ -29,6 +29,12 @@ stats_stage:
         ld      a, 0FFh                 ; both screens: draw it all again
         ld      (st_sig_a), a
         ld      (st_sig_b), a
+hud_inval:
+        ld      hl, ht_sh_a             ; the top band's last drawn text: none
+        ld      de, ht_sh_a+1
+        ld      bc, 2*HT_SH-1
+        ld      (hl), 0FFh
+        ldir
         ret
 
 ; stats_tick: one arcade tick (30 a second)
@@ -126,38 +132,25 @@ lap_cs:                                 ; one hundredth more
         inc     (hl)
         ret
 
-; hud_top: time (top left), score (top middle), lap (top right) in the back screen;
-; time and score only when they changed for that screen
+; hud_top: time, score and lap in the top band: only the characters that changed
 hud_top:
         ld      a, 4
         ld      (dt_row), a
-        ld      a, (back_bank)
+        ld      a, (back_bank)          ; this buffer's last drawn top band text
         cp      L2_BANK_A
-        ld      hl, st_sig_a
+        ld      ix, ht_sh_a
         jr      z, ht_s
-        ld      hl, st_sig_b
+        ld      ix, ht_sh_b
 ht_s:
-        ld      a, (st_time)            ; signature: time, score low byte
-        ld      b, a
-        ld      a, (st_score)
-        xor     b
-        ld      b, a
-        ld      a, (st_score+1)
-        xor     b
-        ld      b, a
-        ld      a, (st_score+2)
-        add     a, b
-        cp      (hl)
-        jr      z, ht_lap
-        ld      (hl), a
         ; TIME nn
         ld      a, (st_time)
         call    two_dig
         ld      (s_time+5), de
         ld      hl, s_time
         ld      de, 8
-        call    draw_text
+        call    dt_diff
         ; SCORE: 8 digits, leading zeros as spaces
+        push    ix
         ld      hl, st_score+3
         ld      de, s_score+6
         ld      b, 4
@@ -188,10 +181,10 @@ ht_lz:
         inc     hl
         djnz    ht_lz
 ht_lzd:
+        pop     ix
         ld      hl, s_score
         ld      de, 160-14*4-8
-        call    draw_text
-ht_lap:
+        call    dt_diff
         ; LAP m'ss"cc
         ld      a, (st_lm)
         add     a, '0'
@@ -204,7 +197,35 @@ ht_lap:
         ld      (s_lap+9), de
         ld      hl, s_lap
         ld      de, 320-8-11*8
-        jp      draw_text
+        ; fall into dt_diff
+
+; dt_diff: draw string HL at x DE (row dt_row), only the characters that differ from the
+; copy at IX (this buffer's last drawn text, updated); IX is left past the string
+dt_diff:
+        ld      a, (hl)
+        or      a
+        ret     z
+        cp      (ix+0)
+        jr      z, dd_same
+        ld      (ix+0), a
+        ld      (dd_ch), a
+        push    hl
+        push    de
+        push    ix
+        ld      hl, dd_ch
+        call    draw_text
+        pop     ix
+        pop     de
+        pop     hl
+dd_same:
+        inc     hl
+        inc     ix
+        ex      de, hl
+        ld      bc, 8
+        add     hl, bc
+        ex      de, hl
+        jr      dt_diff
+dd_ch       DB  0, 0
 
 ; two_dig: A (0-99) -> E, D = its two digits (ASCII)
 two_dig:
@@ -229,6 +250,9 @@ s_score     DB  "SCORE 00000000", 0
 s_lap       DB  "LAP 0'00", 34, "00", 0
 st_sig_a    DB  0FFh
 st_sig_b    DB  0FFh
+HT_SH       EQU 7+14+11                 ; TIME nn, SCORE ..., LAP m'ss"cc
+ht_sh_a     DS  HT_SH, 0FFh             ; the top band's text last drawn in each buffer
+ht_sh_b     DS  HT_SH, 0FFh
 
 ; fps_draw: "nn FPS" in the sky, top middle (F)
 fps_draw:
