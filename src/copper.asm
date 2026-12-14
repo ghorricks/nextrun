@@ -76,6 +76,11 @@ ci_nx:
 ci_wr:
         ld      hl, (cl_max)
         inc     hl
+        ld      de, 260                 ; (a frame has 261-320 lines: else 50Hz's 312)
+        call    cmps
+        jr      nc, ci_ok
+        ld      hl, 312
+ci_ok:
         ld      (cop_tot), hl
         ; copper memory: all NOOPs, then run (mode 3: restart at each frame)
         NREG    62h, 0
@@ -617,7 +622,8 @@ cf_tcl:
         jr      nz, cf_tbk
         ret
 
-; cur_line: HL = the video line now (NextReg 1Eh-1Fh)
+; cur_line: HL = the video line now (NextReg 1Eh-1Fh): the high bit read again after
+; the low byte, and all read again if it changed meanwhile (line 255 -> 256)
 cur_line:
         ld      bc, 243Bh
         ld      a, 1Eh
@@ -631,6 +637,14 @@ cur_line:
         out     (c), a
         inc     b
         in      l, (c)
+        dec     b
+        ld      a, 1Eh
+        out     (c), a
+        inc     b
+        in      a, (c)
+        and     1
+        cp      h
+        jr      nz, cur_line
         ret
 
 ; cop_on / cop_off: the copper running (the game) or stopped with plain Layer 2 (menus)
