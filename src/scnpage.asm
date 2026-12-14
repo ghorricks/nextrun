@@ -178,6 +178,14 @@ be_l:
 
 ; scn_clear: no objects
 scn_clear:
+        ld      a, 1                    ; the frame budget starts a stage a notch thinned
+        ld      (thin_lv), a
+        ld      hl, so_cnt
+        ld      b, 16
+sc_cc:
+        ld      (hl), 0
+        inc     hl
+        djnz    sc_cc
         ld      hl, scn_tab
         ld      de, scn_tab+1
         ld      bc, SCN_OBJ*O_LEN-1
@@ -921,6 +929,12 @@ sc_ayd:
         ret     z
         ; keep it
         ld      hl, (sd_z16)
+        ld      a, (ix+O_TYPE)          ; signs (turn signs, the split sign): sorted as the
+        call    is_sign                 ; nearest, so they always get sprites first
+        jr      nz, sv_ns
+        ld      de, 0400h
+        add     hl, de
+sv_ns:
         ld      (iy+V_Z), l
         ld      (iy+V_Z+1), h
         ld      a, (ix+O_PAL)
@@ -1246,6 +1260,44 @@ sa_full:
 ; sd_band: the top band (layer 2 palette entry TOPBAND): red when last frame's sprites ran
 ; out (something visible was left out), the border's blue when everything was drawn
 sd_band:
+        ld      hl, th_wait
+        ld      a, (hl)
+        or      a
+        jr      z, sb_w0
+        dec     (hl)
+sb_w0:
+        ld      a, (scn_over)
+        or      a
+        jr      z, sb_clean
+        ld      hl, 0
+        ld      (th_clean), hl
+        ld      a, (th_wait)
+        or      a
+        jr      nz, sb_pal
+        ld      a, 30                   ; (objects appear far ahead: let a change show)
+        ld      (th_wait), a
+        ld      a, (thin_lv)
+        cp      3
+        jr      nc, sb_pal
+        inc     a
+        ld      (thin_lv), a
+        jr      sb_pal
+sb_clean:
+        ld      hl, (th_clean)
+        inc     hl
+        ld      (th_clean), hl
+        ld      de, 300                 ; a long clean run: a little more scenery again
+        or      a
+        sbc     hl, de
+        jr      c, sb_pal
+        ld      hl, 0
+        ld      (th_clean), hl
+        ld      a, (thin_lv)
+        or      a
+        jr      z, sb_pal
+        dec     a
+        ld      (thin_lv), a
+sb_pal:
         NREG    43h, 10h
         NREG    40h, TOPBAND
         ld      a, (scn_over)
@@ -1260,31 +1312,134 @@ sb_blue:
         ret
 scn_over    DB  0
 
-; sc_omit: Z when object IX's type is in this stage's omit list (scn_omits: 8 types a stage,
-; 0 ends a list early). Filled in per stage from testing: types the Next can leave out.
+; sc_omit: Z when object IX is to be left out on this stage. scn_omits: per stage 8 pairs
+; (type, n): n 0 = always left out, n >= 2 = keep 1 in n (counted per side, as patterns
+; alternate left and right), type 0 ends a list. Made per stage from testing (the top band).
 sc_omit:
+        ld      a, (ix+O_TYPE)
+        cp      3Bh                     ; the stacked flower fields (stages 2-5, 15): out
+        ret     z
+        cp      03h
+        ret     z
+        call    is_sign
+        jr      z, so_keep              ; signs always stay
+        call    so_list
+        ret     z                       ; this stage's list: left out
+        ; then the frame budget: keep 1 in (thin_lv + 1), per side
+        ld      a, (thin_lv)
+        or      a
+        jr      z, so_keep
+        inc     a
+        ld      b, a
+        ld      hl, th_cnt
+        bit     7, (ix+O_XW+1)
+        jr      z, so_tr
+        inc     hl
+so_tr:
+        ld      a, (hl)
+        ld      c, a
+        inc     a
+        cp      b
+        jr      c, so_ts
+        xor     a
+so_ts:
+        ld      (hl), a
+        ld      a, c
+        or      a
+        jr      z, so_keep
+        xor     a
+        ret
+so_list:
         ld      a, (stage)
         add     a, a
         add     a, a
         add     a, a
+        add     a, a                    ; * 16
         ld      e, a
         ld      d, 0
         ld      hl, scn_omits
         add     hl, de
-        ld      b, 8
+        ld      c, 0                    ; entry number
 so_l:
         ld      a, (hl)
         or      a
-        jr      z, so_no
+        jr      z, so_keep
         cp      (ix+O_TYPE)
-        ret     z
+        jr      z, so_hit
         inc     hl
-        djnz    so_l
-so_no:
+        inc     hl
+        inc     c
+        ld      a, c
+        cp      8
+        jr      nz, so_l
+so_keep:
         or      1                       ; NZ: keep it
         ret
-scn_omits:                              ; stages 1-15 (the stage index order), types to omit
-        DS      15*8
+so_hit:
+        inc     hl
+        ld      b, (hl)                 ; n
+        ld      a, b
+        or      a
+        ret     z                       ; n 0: always left out (Z)
+        ld      a, c
+        add     a, a
+        bit     7, (ix+O_XW+1)
+        jr      z, so_r
+        inc     a                       ; left side: its own count
+so_r:
+        ld      e, a
+        ld      d, 0
+        ld      hl, so_cnt
+        add     hl, de
+        ld      a, (hl)                 ; this one's place in its 1 in n
+        ld      c, a
+        inc     a
+        cp      b
+        jr      c, so_st
+        xor     a
+so_st:
+        ld      (hl), a
+        ld      a, c
+        or      a
+        jr      z, so_keep              ; the first of each n: kept
+        xor     a                       ; Z: left out
+        ret
+so_cnt      DS  16                      ; counts (entry * 2 + side), cleared at a stage start
+th_cnt      DS  2                       ; the frame budget's counts (right, left)
+thin_lv     DB  0                       ; 0-3: keep 1 in (thin_lv + 1) of the non-signs
+th_wait     DB  0                       ; frames before it may go up again
+th_clean    DW  0                       ; frames in a row with everything drawn
+
+; is_sign: Z when type A is a sign the player needs (turn signs, the stage end's split)
+is_sign:
+        push    hl
+        push    bc
+        ld      hl, sign_types
+        ld      b, a
+is_l:
+        ld      a, (hl)
+        or      a
+        jr      z, is_no
+        cp      b
+        jr      z, is_y
+        inc     hl
+        jr      is_l
+is_no:
+        or      1
+is_y:
+        ld      a, b
+        pop     bc
+        pop     hl
+        ret
+sign_types  DB  05h, 2Dh, 5Dh, 23h, 46h, 4Dh, 57h, 2Eh, 16h, 60h, 61h, 0
+
+; the omit lists, in the stage index order (stage 1 first)
+scn_omits:
+        DB      3Eh, 0, 1Bh, 0          ; stage 1: the ocean (water) and the boats out;
+        DB      34h, 2, 0, 0            ; the stands 1 in 2
+        DB      0, 0, 0, 0
+        DB      0, 0, 0, 0
+        DS      14*16
 
 ; distance (z16 below) -> frame, scale: SIZE2 at z16 128 is its own size
 sv_tab      DW  24
