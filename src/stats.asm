@@ -256,47 +256,17 @@ ht_sh_b     DS  HT_SH, 0FFh
 
 ; fps_draw: "nn FPS" in the sky, top middle (F)
 fps_draw:
-        call    dbg_draw
+        jp      dbg_draw                ; (the frame rate is in the bottom band now)
+
+; fps_shown: A = the frame rate as shown in the bottom band, 0FEh when F is off
+fps_shown:
         ld      a, (fps_on)
         or      a
+        ld      a, 0FEh
         ret     z
         ld      a, (fps_disp)
-        ld      l, a
-        ld      h, 0
-        ld      ix, fps_txt
-        ld      bc, 10
-        call    hud_digit
-        ld      a, l
-        add     a, '0'
-        ld      (ix+0), a
-        ld      a, (fps_txt)
-        cp      '0'
-        jr      nz, fd_1
-        ld      a, ' '
-        ld      (fps_txt), a
-fd_1:
-        ld      a, 1
-        ld      (dt_trans), a
-        ld      a, 16+4
-        ld      (dt_row), a
-        ld      hl, fps_txt
-        ld      de, 160-6*4
-        call    draw_text
-        xor     a
-        ld      (dt_trans), a
-        ld      a, 4
-        ld      (dt_row), a
-        NREG    50h, 0FFh
-        ld      hl, (lstate)            ; arcade lines 4-11: sky again next time
-        ld      de, 4
-        add     hl, de
-        ld      b, 8
-fd_l:
-        ld      (hl), 0
-        inc     hl
-        djnz    fd_l
         ret
-fps_txt DB      "00 FPS", 0
+fps_txt DB      "00", 0
 
 ; dbg_draw: the D key's debug lines (made by the scenery code), screen rows 32-79
 dbg_draw:
@@ -372,7 +342,7 @@ dh_sa:
         ex      de, hl
         jr      nz, dh_new
         inc     de
-        ld      a, (fps_disp)
+        call    fps_shown
         ex      de, hl
         cp      (hl)
         ex      de, hl
@@ -399,7 +369,7 @@ dh_sb:
         ld      a, (gear)
         ld      (hl), a
         inc     hl
-        ld      a, (fps_disp)
+        call    fps_shown
         ld      (hl), a
         inc     hl
         ld      a, (lock_n)
@@ -445,6 +415,31 @@ dh_g:
         ld      a, 244                  ; gear: bottom middle
         ld      (dt_row), a
         ld      de, 160-9*4
+        call    draw_text
+        ; frames per second (F): two digits between the gear and the stage
+        ld      hl, fps_txt
+        ld      (hl), ' '
+        inc     hl
+        ld      (hl), ' '
+        call    fps_shown
+        cp      0FEh
+        jr      z, dh_f
+        ld      l, a
+        ld      h, 0
+        ld      ix, fps_txt
+        ld      bc, 10
+        call    hud_digit
+        ld      a, l
+        add     a, '0'
+        ld      (ix+0), a
+        ld      a, (fps_txt)
+        cp      '0'
+        jr      nz, dh_f
+        ld      a, ' '
+        ld      (fps_txt), a
+dh_f:
+        ld      hl, fps_txt
+        ld      de, 214
         call    draw_text
         ld      a, 4
         ld      (dt_row), a

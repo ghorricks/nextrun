@@ -42,56 +42,41 @@ abs_hl:
         jr      neg_hl
 
 ; umul16: DE:HL = BC * DE (unsigned)
-umul16:
-        ld      (um_b), de
+umul16:                                 ; DE:HL = BC * DE (unsigned), hardware MULs
+        ld      h, d
+        ld      l, e                    ; HL = a
         ld      d, c
-        MULDE                           ; c*e
-        ld      (um_r0), de
-        ld      a, (um_b+1)
-        ld      d, a
-        ld      e, c
-        MULDE                           ; c*d
+        MULDE                           ; p0 = al * bl
         push    de
-        ld      a, (um_b)
-        ld      e, a
-        ld      d, b
-        MULDE                           ; b*e
-        pop     hl
-        add     hl, de                  ; r1 = c*d + b*e (17 bits)
-        ld      a, 0
-        adc     a, 0
-        ld      (um_c), a
-        ld      (um_r1), hl
+        ld      d, h
+        ld      e, c
+        MULDE                           ; p1 = ah * bl
+        push    de
         ld      d, l
-        ld      e, 0                    ; (r1 & 0xFF) << 8
-        ld      hl, (um_r0)
-        add     hl, de                  ; low word
-        ld      (um_lo), hl
+        ld      e, b
+        MULDE                           ; p2 = al * bh
+        ld      a, h                    ; ah
+        pop     hl
+        add     hl, de                  ; mid = p1 + p2 (17 bits)
+        ld      d, a
+        ld      e, b
         ld      a, 0
-        adc     a, 0
-        ld      (um_c1), a
-        ld      a, (um_b+1)
+        rla
+        ld      (um_mc), a              ; mid bit 16
+        MULDE                           ; p3 = ah * bh
+        ex      (sp), hl                ; HL = p0, (SP) = mid
+        pop     bc                      ; BC = mid
+        ld      a, h
+        add     a, c
+        ld      h, a                    ; low word = p0 + (mid << 8)
+        ld      a, e
+        adc     a, b
         ld      e, a
-        ld      d, b
-        MULDE                           ; r2 = b*d
-        ld      hl, (um_r1)
-        ld      l, h
-        ld      a, (um_c)
-        ld      h, a                    ; r1 >> 8 (including bit 16)
-        add     hl, de
-        ld      a, (um_c1)
-        ld      e, a
-        ld      d, 0
-        add     hl, de
-        ex      de, hl                  ; high word
-        ld      hl, (um_lo)
+        ld      a, (um_mc)
+        adc     a, d
+        ld      d, a                    ; high word = p3 + (mid >> 8)
         ret
-um_b    DW      0
-um_r0   DW      0
-um_r1   DW      0
-um_lo   DW      0
-um_c    DB      0
-um_c1   DB      0
+um_mc   DB      0
 
 ; smul16: DE:HL = BC * DE (signed)
 smul16:
