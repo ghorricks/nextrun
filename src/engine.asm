@@ -148,6 +148,9 @@ start_st        DB 0                    ; the start's countdown: 1-3 (GS_START1-
 start_cnt       DB 0                    ; ticks to its next step (80 = signal 1 after 80 + 1)
 start_snd       DB 0                    ; 1: the start's first sounds still to send
 lights_k        DB 3                    ; the start lights' step (0-2 countdown, 3 go)
+start_acc       DB 0                    ; the accelerator held (during the countdown)
+eng_spd         DW 0                    ; the engine's speed for its note and the rev bar:
+                                        ; the car's, or the revs during the countdown
 car_slip        DB 0                    ; 1: sliding in a bend (smoke, squeal)                    ; its text rows shown (the copper)
 st_score        DS 4                    ; BCD, low byte first
 st_time         DB 0
@@ -1405,6 +1408,9 @@ rc_done:
         bit     1, a
         jr      nz, $+4
         set     7, c
+        ld      a, c                ; (the accelerator, for the start's revs)
+        and     1
+        ld      (start_acc), a
         ld      a, (bon_st)         ; the goal, the start's countdown: no accelerator,
         ld      b, a                ; the brake on
         ld      a, (start_st)

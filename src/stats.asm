@@ -43,9 +43,9 @@ stats_tick:
         xor     a
         ld      (trf_snd), a
 sk_ts:
-        ld      a, (start_st)           ; (the time waits for the start)
+        ld      a, (start_st)           ; (the time and the lap time wait for the go)
         or      a
-        jr      nz, sk_lap
+        ret     nz
         ld      a, (bon_st)             ; (the time stops at the goal)
         or      a
         jr      nz, sk_lap
@@ -246,7 +246,31 @@ start_tick:
 sti_n:
         ld      a, (start_st)
         or      a
-        ret     z
+        ld      hl, (speed)
+        jr      nz, sti_r
+        ld      (eng_spd), hl           ; racing: the car's speed
+        ret
+sti_r:
+        xor     a                       ; revs in low gear: up while the accelerator is
+        ld      (gear), a               ; held, down when not
+        ld      hl, (eng_spd)
+        ld      a, (start_acc)
+        or      a
+        ld      de, 12
+        jr      nz, sti_u
+        ld      de, -8
+sti_u:
+        add     hl, de
+        bit     7, h
+        jr      z, sti_p
+        ld      hl, 0
+sti_p:
+        ld      de, 190
+        call    cmps
+        jr      c, sti_s
+        ex      de, hl
+sti_s:
+        ld      (eng_spd), hl
         ld      hl, start_cnt
         dec     (hl)
         ret     p

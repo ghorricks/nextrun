@@ -322,12 +322,11 @@ sl_z1:
         ld      (ix+O_YW+1), h
         ld      e, 10
         call    sl_rd16
-        pop     de                      ; only entries 44-47 (the lights, the sign, the
-        push    de                      ; start banner's halves): the sprites are few
+        pop     de                      ; only entry 44: the lights
+        push    de
         ld      a, d
-        sub     21
-        cp      4
-        jr      c, sl_keep
+        cp      24
+        jr      z, sl_keep
 sl_drop:
         ld      hl, 0                   ; (z 0: a free slot)
 sl_keep:

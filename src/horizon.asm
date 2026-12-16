@@ -63,6 +63,12 @@ pan_end:
         ld      (hz_pan), a
         inc     a                       ; on at the bend's target view (no slide back)
         ld      (hz_snap), a
+        ld      hl, (hz_tgt)            ; the right fork: mirrored from here
+        ld      (hz_t0), hl
+        ld      a, (hz_pdir)
+        cpl
+        and     1
+        ld      (hz_mir), a
         ld      hl, 0
         ld      (hz_hscr), hl
         ld      (hz_hscr+2), hl
@@ -120,13 +126,6 @@ hz_target:
         pop     bc
         ex      de, hl
         add     hl, bc
-        ld      a, (split_state)        ; the right fork (its route chosen): its bends are
-        cp      4                       ; the left's mirrored, so the view's too
-        jr      c, ht_nm
-        ld      a, (hz_pdir)
-        or      a
-        call    z, neg_hl
-ht_nm:
         ld      (ht_x), hl              ; x
         ; |y| > |x| ?
         call    abs_hl
@@ -207,6 +206,24 @@ ht_pos:
         ld      hl, 0200h
         add     hl, de
 ht_done:
+        ld      a, (hz_mir)             ; the right fork after its swap: its bends are the
+        or      a                       ; left's mirrored, so the view's turns too, about
+        jr      z, ht_st                ; where it was at the swap's end
+        ld      a, (split_state)
+        or      a
+        jr      nz, ht_m
+        ld      (hz_mir), a             ; (the next stage: as its road)
+        jr      ht_st
+ht_m:
+        ex      de, hl
+        ld      hl, (hz_t0)
+        add     hl, hl
+        or      a
+        sbc     hl, de                  ; 2 * T0 - target
+        ld      a, h
+        and     7
+        ld      h, a
+ht_st:
         ld      (hz_tgt), hl
         ret
 
@@ -969,6 +986,8 @@ hz_act  DB      0                       ; the block shown
 hz_nxt  DB      0                       ; the block coming in
 hz_pan  DB      0                       ; stage change pan step 1-128 (0 = none)
 hz_pdir DB      0                       ; its way: 0 right fork, FFh left
+hz_mir  DB      0                       ; 1: the right fork's bends mirror the view
+hz_t0   DW      0                       ; (about the target at the swap's end)
 pan_p0  DW      0                       ; road position where the pan started
 pan_len DB      0                       ; positions to the end of that bend
 rc_tab  DB      0

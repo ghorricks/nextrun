@@ -77,34 +77,9 @@ hn_b:
         ; fork: left (route_sel FFh) left to right, right to left on the right
         ld      a, (route_sel)
         ld      (hz_pdir), a
-        ld      hl, (road_pos+2)
-        ld      de, CURV
-        add     hl, de
-        ld      bc, (road_pos+2)
-hn_s0:
-        ld      a, (hl)                 ; not on the bend yet: up to its start
-        or      a
-        jr      nz, hn_s1
-        inc     hl
-        inc     bc
-        jr      hn_s0
-hn_s1:
-        ld      (pan_p0), bc
-        ld      b, 0
-hn_s2:
-        ld      a, (hl)                 ; then to its end
-        or      a
-        jr      z, hn_s3
-        inc     hl
-        inc     b
-        jr      nz, hn_s2
-        dec     b
-hn_s3:
-        ld      a, b
-        or      a
-        jr      nz, hn_s4
-        inc     a
-hn_s4:
+        ld      hl, 6Dh                 ; by the split's road position, 6Dh to A1h (as the
+        ld      (pan_p0), hl            ; arcade's H_SCROLL_TABLE): done on the straight
+        ld      a, 0A1h-6Dh             ; between the fork's two bends
         ld      (pan_len), a
         ld      a, 1
         ld      (hz_pan), a

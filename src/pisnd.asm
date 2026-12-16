@@ -266,7 +266,7 @@ pi_tick:
         call    pi_music
         ; CannonBall's engine pitch is 1.5 * rev pitch; revs from 31 (idle) to the
         ; top: rev pitch 823 + speed * 20 in high gear, speed * 31 in low (top at 190)
-        ld      hl, (speed)
+        ld      hl, (eng_spd)
         ld      d, h
         ld      e, l
         add     hl, hl

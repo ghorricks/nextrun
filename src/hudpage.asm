@@ -350,7 +350,7 @@ hu_lapd:
 ; hu_revs: the rev counter (CannonBall draw_rev_counter): 10 cells of two segments;
 ; segments lit = speed * 20 / 190 (low gear) or / 300 (high)
 hu_revs:
-        ld      hl, (speed)
+        ld      hl, (eng_spd)
         ld      a, (gear)
         or      a
         ld      a, 27                   ; 20 / 190 * 256
