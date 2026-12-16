@@ -13,6 +13,8 @@ SMK_SPR     EQU 98                      ; the smoke 98-127 (on top: as the arcad
 SMK_PAL     EQU 15                      ; its sprite palette; its patterns go with the scenery's
 SMK_REC     EQU 0E400h                  ; (SCN_BUFPG in slot 7) the smoke for the next picture:
 SMK_LEN     EQU 12                      ; mask, first (word), tw, th, w, h, tiles, scale, x, y, mirrors
+TRF_N       EQU 0E43Fh                  ; (SCN_BUFPG) the traffic's vis records for this picture:
+TRF_VIS     EQU 0E440h                  ; how many, then 8 x 22 (trafgame.asm)
 SMK_BREC    EQU 0F0h                    ; and in each attribute buffer at +1F0h, with the
                                         ; frame's first pattern after it
 scn_show    EQU 7CF0h                   ; (word) the buffer the ISR shows

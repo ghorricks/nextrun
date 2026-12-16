@@ -143,6 +143,7 @@ hud_n           DB 0
 bon_st          DB 0                    ; goal bonus: 0 off, 1 braking, 2 pause, 3 count, 4 shown, 5 done
 bon_txt         DB 0
 wheel_st        DB 0                    ; 0 on the road, 1 left wheels off, 2 right, 3 both
+trf_snd         DB 0                    ; a traffic sound command for the Pi (0: none)
 car_slip        DB 0                    ; 1: sliding in a bend (smoke, squeal)                    ; its text rows shown (the copper)
 st_score        DS 4                    ; BCD, low byte first
 st_time         DB 0
@@ -337,6 +338,8 @@ main_loop:
         call    b0_call
         ld      hl, draw_hud
         call    b0_call
+        ld      hl, HUD_ENTRY+18        ; the traffic's sprites (into the scenery's sort)
+        call    hd_call
         ld      hl, SCN_ENTRY+9         ; scenery sprites for this picture
         call    sc_call
         call    request_flip
@@ -690,6 +693,8 @@ start_stage:
         ld      (road_ctrl), a
         ld      (route_upd), a
         ld      (route_sel), a
+        ld      hl, HUD_ENTRY+21        ; no traffic (stage 1: the cars on the grid)
+        call    hd_call
         call    load_stage              ; this stage's 3 pages from NEXTRUN.DAT into 46-48
         call    stage_pal
         call    hz_load                 ; its horizon (2MB)

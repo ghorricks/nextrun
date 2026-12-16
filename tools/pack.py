@@ -10,7 +10,7 @@ import struct
 import romdata
 
 PAGE = 0x2000
-DATA_FMT = 18                         # NEXTRUN.DAT format; the engine refuses other versions
+DATA_FMT = 19                         # NEXTRUN.DAT format; the engine refuses other versions
 DATA_FIRST, DATA_LAST = 40, 97
 CAR_PAGE0, CAR_INFO_PAGE = 91, 94
 HEIGHT_PAGE, COLOUR_PAGE, RUNS_PAGE, STAGE_PAGE0 = 40, 42, 44, 46

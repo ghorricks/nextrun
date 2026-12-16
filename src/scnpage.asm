@@ -141,6 +141,22 @@ si_pp:
         jr      c, si_close
         inc     c
         djnz    si_pp
+        ld      a, (sp_hdr+7)           ; the traffic: its index and patterns (216-223)
+        dec     a
+        cp      7
+        jr      nc, si_ok
+        add     a, 2
+        ld      b, a
+        ld      c, 216
+si_tp:
+        push    bc
+        ld      a, c
+        call    si_page
+        pop     bc
+        jr      c, si_ok
+        inc     c
+        djnz    si_tp
+si_ok:
         ld      a, 1
         ld      (spr_ok), a
 si_close:
@@ -684,6 +700,28 @@ sc_l:
         add     ix, de
         pop     bc
         djnz    sc_l
+        ; then the traffic's records (trf_draw, the HUD page)
+        NREG    57h, SCN_BUFPG
+        ld      a, 0FFh
+        ld      (ro_pg), a
+        ld      a, (TRF_N)
+        or      a
+        ret     z
+        ld      b, a
+        ld      a, (nvis)
+        add     a, b
+        cp      SCN_OBJ+1
+        ret     nc
+        ld      (nvis), a
+        ld      e, b
+        ld      d, V_LEN
+        MULDE
+        ld      b, d
+        ld      c, e
+        push    iy
+        pop     de
+        ld      hl, TRF_VIS
+        ldir
         ret
 
 sc_one_v:

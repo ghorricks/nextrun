@@ -247,6 +247,9 @@ def traffic_section(rom0, words):
         idx[0x1800 + i] = 0xFF
     for key, p in tmap.items():
         idx[0x1800 + key] = p
+    for k in range(0x14 * 8):                      # the props (the game reads them here)
+        idx[0x1A00 + k] = rom0.r8(R_TPROPS + k)
+    idx[0x1FFE:0x2000] = b"TR"                     # (the game's check)
     pats = []
     for half in (0, 1):
         for p, fr in enumerate(pics):

@@ -262,6 +262,7 @@ sc_s:
 ; hd_tick (each game tick): the goal's bonus, then the smoke
 hd_tick:
         call    bon_tick
+        call    trf_tick
 ; ---------------------------------------------------------------------------
 ; smk_tick (each game tick): which smoke, its animation step, the record for the ISR
 smk_tick:
@@ -505,6 +506,7 @@ smk_init:
         NREG    57h, SCN_BUFPG
         xor     a
         ld      (SMK_REC), a
+        ld      (TRF_N), a
         ld      (0E000h+100h+SMK_BREC), a
         ld      (0E200h+100h+SMK_BREC), a
         pop     af

@@ -33,8 +33,15 @@ stats_stage:
 stats_tick:
         call    pi_tick                 ; Pi sound: music requests, engine note
         call    wheel_tick              ; wheels off the road, sliding: their sounds
-        ld      hl, HUD_ENTRY+9         ; the goal's bonus
+        ld      hl, HUD_ENTRY+9         ; the goal's bonus, the traffic, the smoke
         call    hd_call
+        ld      a, (trf_snd)            ; a traffic sound
+        or      a
+        jr      z, sk_ts
+        call    pi_cmd
+        xor     a
+        ld      (trf_snd), a
+sk_ts:
         ld      a, (bon_st)             ; (the time stops at the goal)
         or      a
         jr      nz, sk_lap

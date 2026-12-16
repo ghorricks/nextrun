@@ -74,6 +74,22 @@ ti_c:
         ld      bc, 0FFh
         ld      (hl), 0FFh
         ldir
+        ld      hl, 1FFEh               ; "TR": the game's check
+        ld      (hl), 'T'
+        inc     hl
+        ld      (hl), 'R'
+        ld      hl, R_TPROPS            ; the props at 1A00h (the game reads them there)
+        ld      de, 1A00h
+        ld      b, 20*8
+ti_pr:
+        push    bc
+        xor     a
+        call    c8
+        ld      (de), a
+        inc     hl
+        inc     de
+        pop     bc
+        djnz    ti_pr
         ld      hl, 0
         ld      (tc_pat), hl
         xor     a
