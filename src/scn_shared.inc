@@ -7,8 +7,14 @@ SCN_PG      EQU 175                     ; CPU 0 2000h-3FFFh, then E000h-3DFFFh (
 SPR_IDX_PG  EQU 139                     ; NEXTRUN.SPR: index page
 SPR_PAT_PG  EQU 140                     ; and its pattern pages (up to 35: 140-174)
 SCN_BUFPG   EQU 209                     ; sprite attribute buffers (E000h, E200h when in slot 7)
-SCN_HW      EQU 88                      ; hardware sprites 0-87: the scenery (the ISR writes them)
-CAR_SPR     EQU 88                      ; the car and passengers from sprite 88 (on top)
+SCN_HW      EQU 58                      ; hardware sprites 0-57: the scenery (the ISR writes them)
+CAR_SPR     EQU 58                      ; the car and passengers from sprite 58 (40), then
+SMK_SPR     EQU 98                      ; the smoke 98-127 (on top: as the arcade, over the car)
+SMK_PAL     EQU 15                      ; its sprite palette; its patterns go with the scenery's
+SMK_REC     EQU 0E400h                  ; (SCN_BUFPG in slot 7) the smoke for the next picture:
+SMK_LEN     EQU 12                      ; mask, first (word), tw, th, w, h, tiles, scale, x, y, mirrors
+SMK_BREC    EQU 0F0h                    ; and in each attribute buffer at +1F0h, with the
+                                        ; frame's first pattern after it
 scn_show    EQU 7CF0h                   ; (word) the buffer the ISR shows
 scn_next    EQU 7CF2h                   ; (word) the one for the picture being drawn (shown at the flip)
 DBG_ON      EQU 5E00h                   ; D key debug text: on (byte)

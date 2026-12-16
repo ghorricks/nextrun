@@ -144,7 +144,7 @@ if len(scn) > 0x2000:
     sys.exit(f"scenery page {len(scn)} bytes (8K)")
 # the HUD page (src/hudpage.asm): the same way, page HUD_PAGE (the scenery bank's second half)
 own = set()
-for f in ("hudpage.asm", "scn_shared.inc", "macros.inc"):
+for f in ("hudpage.asm", "carspr.asm", "smoke.asm", "scn_shared.inc", "macros.inc"):
     for line in open(os.path.join(SRC, f)):
         m = re.match(r"([A-Za-z_][A-Za-z0-9_]*)\s*(:|\s+EQU\b|\s+DB\b|\s+DW\b|\s+DS\b|\s+MACRO\b)", line)
         if m:

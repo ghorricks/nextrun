@@ -137,7 +137,7 @@ def car_pages(rom_path, rom0):
 
 
 # --- roadside scenery: NEXTRUN.SPR -------------------------------------------------
-SPR_FMT = 2
+SPR_FMT = 3
 SPR_OUT_PAGES = 35                  # pattern pages the converter has room for (64 patterns each)
 R_SEGTAB, R_MASTER, R_TYPES = 0xE528, 0x1A43C, 0x11ED2
 
@@ -155,12 +155,17 @@ def halves(rom0, fr):
 
 
 def scenery_types(rom0):
-    """Sprite types used by the 15 stages' scenery lists (as the converter walks them)."""
+    """Sprite types used by the 15 stages' scenery lists and the split section's (as the
+    converter walks them)."""
     import romdata
     used = set()
-    for i in range(15):
-        st = rom0.r32(R_SEGTAB + (romdata.STAGE_MAPPING_USA[romdata.STAGE_ORDER[i]] << 2))
-        a, prev, n = rom0.r32(st + 32), 0, 0
+    for i in range(16):                            # (16: the split section's, the checkpoint)
+        if i < 15:
+            st = rom0.r32(R_SEGTAB + (romdata.STAGE_MAPPING_USA[romdata.STAGE_ORDER[i]] << 2))
+            a = rom0.r32(st + 32)
+        else:
+            a = rom0.r32(romdata.ROAD_SEG_TABLE_SPLIT + 8)
+        prev, n = 0, 0
         while n < 300:
             pos = rom0.r16(a, signed=False)
             if pos == 0xFFFF or pos < prev:
@@ -254,6 +259,32 @@ def traffic_section(rom0, words):
     return idx, pats
 
 
+R_SMOKE = 0xACC6                                   # smoke / dust kinds: animation tables
+SMOKE_KINDS = (0, 2, 5, 6, 7, 8, 9, 10)            # the kinds the stages use (OSmoke tables)
+MAX_TILES = 32                                     # bigger scenery frames: left out (the game's
+                                                   # pattern half is 32), making room for the smoke
+
+
+def smoke_frames(rom0, idx):
+    """The smoke frames (unique frame addresses, in order) and each kind's animation into
+    the index: kind i at (0E0h + i) * 32 + f * 4: frame u | (flags & 3) << 6, z, palette,
+    x / y offsets."""
+    frames = []
+    for i, kind in enumerate(SMOKE_KINDS):
+        anim = rom0.r32(R_SMOKE + kind * 4)
+        for f in range(8):
+            e = anim + f * 8
+            fa = rom0.r32(e)
+            if fa not in frames:
+                frames.append(fa)
+            o = (0xE0 + i) * 32 + f * 4
+            idx[o] = frames.index(fa) | (rom0.r8(e + 7) & 3) << 6
+            idx[o + 1] = rom0.r8(e + 4)
+            idx[o + 2] = rom0.r8(e + 5)
+            idx[o + 3] = rom0.r8(e + 6)
+    return frames
+
+
 def spr_file(rom_path, rom0):
     """NEXTRUN.SPR: 16-byte header, an index page, then 4-bit patterns. Index: type t,
     frame k (1-4: the four smaller sizes) at t * 32 + (k - 1) * 8: first pattern (LE word),
@@ -264,6 +295,7 @@ def spr_file(rom_path, rom0):
     idx = bytearray(0x2000)
     pats = []
     types = scenery_types(rom0)
+    smoke = smoke_frames(rom0, idx)
     for half in (0, 1):
         for t in types:
             fr = rom0.r32(R_TYPES + t * 4)
@@ -275,11 +307,20 @@ def spr_file(rom_path, rom0):
                     continue
                 w, h, rows = decode_frame(rom0, words, fa)
                 tw, th, p = to_patterns(w, h, rows)
-                if len(pats) + len(p) > SPR_OUT_PAGES * 64:
+                if len(p) > MAX_TILES or len(pats) + len(p) > SPR_OUT_PAGES * 64:
                     continue
                 h0 = (rom0.r8(fr + 3) + 1) & 0xFF if k == 1 else 0   # frame 1: SIZE1 rows too
                 struct.pack_into("<HBBBBB", idx, t * 32 + (k - 1) * 8, len(pats), tw, th, w, h + 1, h0)
                 pats += p
+        for u, fa in enumerate(smoke):                 # the smoke frames (type 0F0h + u, frame 1)
+            if (rom0.r8(fa + 7) >> 1) & 1 != half:
+                continue
+            w, h, rows = decode_frame(rom0, words, fa)
+            tw, th, p = to_patterns(w, h, rows)
+            if len(pats) + len(p) > SPR_OUT_PAGES * 64:
+                continue
+            struct.pack_into("<HBBBBB", idx, (0xF0 + u) * 32, len(pats), tw, th, w, h + 1, (rom0.r8(fa + 3) + 1) & 0xFF)
+            pats += p
     npg = (len(pats) + 63) // 64
     tidx, tpats = traffic_section(rom0, words)
     tpg = (len(tpats) + 63) // 64

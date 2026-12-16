@@ -163,9 +163,11 @@ cf_cur:
         ld      (cl_lim), hl
         ld      hl, CL_TAIL
         ld      (cl_ptr), hl
-        ; the border above the picture (line total - 48): the sky's top colour
+        ; the border above the picture: the sky's top colour, set well before its first
+        ; line (a change lands at the end of the line waited for, so total - 48 itself
+        ; kept the bottom colour)
         ld      hl, (cop_tot)
-        ld      de, -48
+        ld      de, -56
         add     hl, de
         ld      a, h
         and     1

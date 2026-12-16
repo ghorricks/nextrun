@@ -1301,6 +1301,7 @@ sb_clr:
         inc     a
         djnz    sb_clr
         call    sp_used
+        call    smk_list
         ld      hl, 0
         ld      (sp_pat), hl
         ld      ix, fn_zip
@@ -1404,6 +1405,12 @@ sp_used:
         ld      (sp_i), a
 su_st:
         ld      a, (sp_i)
+        cp      15                      ; then the split section's list (1DFA4h + 8: the
+        jr      nz, su_stg              ; checkpoint sign)
+        ld      hl, 0DFACh
+        ld      a, 1
+        jr      su_lst
+su_stg:
         ld      e, a
         ld      d, 0
         ld      hl, SCN_SID
@@ -1419,6 +1426,7 @@ su_st:
         ld      de, 32
         add     hl, de
         adc     a, 0
+su_lst:
         call    c32                     ; its scenery list
         ld      (sp_a), hl
         ld      (sp_a+2), a
@@ -1532,7 +1540,7 @@ su_next:
         ld      hl, sp_i
         inc     (hl)
         ld      a, (hl)
-        cp      15
+        cp      16
         jp      nz, su_st
         ; the start line sprites (2B70h: 68 entries of 16 bytes, init_startline_sprites):
         ; their types (+4, a word: type * 4)
@@ -1651,7 +1659,195 @@ sf_nt:
         ld      hl, sp_t
         inc     (hl)
         jp      nz, sf_t
+        ; then the smoke frames of this half (type 0F0h + u, frame 1)
+        xor     a
+        ld      (smk_u), a
+sm_u:
+        ld      a, (smk_n)
+        ld      b, a
+        ld      a, (smk_u)
+        cp      b
+        ret     nc
+        ld      l, a
+        ld      h, 0
+        ld      e, l
+        ld      d, h
+        add     hl, hl
+        add     hl, de                  ; u * 3
+        ld      de, smk_tab
+        add     hl, de
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        inc     hl
+        ld      a, (hl)
+        ld      (sp_F), de
+        ld      (sp_F+2), a
+        ld      (sp_ft), de
+        ld      (sp_ft+2), a
+        ex      de, hl
+        ld      de, 7
+        add     hl, de
+        adc     a, 0
+        call    c8                      ; bank
+        ld      (sp_bank), a
+        rrca
+        and     1
+        ld      hl, sp_half
+        cp      (hl)
+        jr      nz, sm_n
+        ld      a, (smk_u)
+        add     a, 0F0h
+        ld      (sp_t), a
+        ld      a, 1
+        ld      (sp_k), a
+        call    sp_decode
+sm_n:
+        ld      hl, smk_u
+        inc     (hl)
+        jr      sm_u
+
+; smk_list: the smoke kinds' animations (as sprites.smoke_frames): their frames, once
+; each, in smk_tab; kind i's 8 frames at index (0E0h + i) * 32 + f * 4: u | flags << 6,
+; z, palette, x / y
+smk_list:
+        xor     a
+        ld      (smk_n), a
+        ld      (smk_i), a
+sl_i:
+        ld      a, (smk_i)
+        ld      e, a
+        ld      d, 0
+        ld      hl, smk_kinds
+        add     hl, de
+        ld      a, (hl)
+        add     a, a
+        add     a, a
+        ld      l, a
+        ld      h, 0
+        ld      de, 0ACC6h
+        add     hl, de
+        xor     a
+        call    c32                     ; the kind's animation table
+        ld      (smk_a), hl
+        ld      (smk_a+2), a
+        xor     a
+        ld      (smk_f), a
+sl_f:
+        ld      a, (smk_f)
+        add     a, a
+        add     a, a
+        add     a, a
+        ld      e, a
+        ld      d, 0
+        ld      hl, (smk_a)
+        ld      a, (smk_a+2)
+        add     hl, de
+        adc     a, 0
+        ld      (smk_e), hl
+        ld      (smk_e+2), a
+        call    c32                     ; the frame
+        ld      (smk_fa), hl
+        ld      (smk_fa+2), a
+        ld      ix, smk_tab             ; seen before?
+        ld      b, 0
+sl_fd:
+        ld      a, (smk_n)
+        cp      b
+        jr      z, sl_add
+        ld      a, (ix+0)
+        cp      l
+        jr      nz, sl_fn
+        ld      a, (ix+1)
+        cp      h
+        jr      nz, sl_fn
+        ld      a, (smk_fa+2)
+        cp      (ix+2)
+        jr      z, sl_got
+sl_fn:
+        inc     ix
+        inc     ix
+        inc     ix
+        inc     b
+        jr      sl_fd
+sl_add:
+        ld      (ix+0), l
+        ld      (ix+1), h
+        ld      a, (smk_fa+2)
+        ld      (ix+2), a
+        ld      hl, smk_n
+        inc     (hl)
+sl_got:
+        ld      a, b
+        ld      (smk_v), a              ; u
+        ld      hl, (smk_e)             ; flags (+7): bits 0-1 -> 6-7
+        ld      a, (smk_e+2)
+        ld      de, 7
+        add     hl, de
+        adc     a, 0
+        call    c8
+        and     3
+        rrca
+        rrca
+        ld      hl, smk_v
+        or      (hl)
+        ld      (smk_v), a
+        ld      a, (smk_i)              ; destination: SP_IDX 1C00h + i * 32 + f * 4
+        add     a, a
+        add     a, a
+        add     a, a
+        ld      e, a
+        ld      a, (smk_f)
+        add     a, e                    ; i * 8 + f
+        ld      l, a
+        ld      h, 0
+        add     hl, hl
+        add     hl, hl
+        ld      de, 0FC00h
+        add     hl, de
+        push    hl
+        ld      hl, (smk_e)             ; z (+4), palette (+5), x / y (+6)
+        ld      a, (smk_e+2)
+        ld      de, 4
+        add     hl, de
+        adc     a, 0
+        ld      b, a
+        call    c8
+        ld      (smk_v+1), a
+        inc     hl
+        ld      a, b
+        call    c8
+        ld      (smk_v+2), a
+        inc     hl
+        ld      a, b
+        call    c8
+        ld      (smk_v+3), a
+        NREG    57h, SP_IDX
+        pop     de
+        ld      hl, smk_v
+        ld      bc, 4
+        ldir
+        ld      hl, smk_f
+        inc     (hl)
+        ld      a, (hl)
+        cp      8
+        jp      nz, sl_f
+        ld      hl, smk_i
+        inc     (hl)
+        ld      a, (hl)
+        cp      8
+        jp      nz, sl_i
         ret
+smk_kinds   DB  0, 2, 5, 6, 7, 8, 9, 10
+smk_n       DB  0
+smk_i       DB  0
+smk_f       DB  0
+smk_u       DB  0
+smk_a       DS  3
+smk_e       DS  3
+smk_fa      DS  3
+smk_v       DS  4
+smk_tab     DS  48
 
 ; sf_big: types whose second frame is not about half the biggest (rows h0, h1: unless
 ; h0 <= 4 * h1 <= 3 * h0) are other pictures, not sizes: frame 1 is the biggest frame
@@ -1763,6 +1959,12 @@ pd_tt:
         add     hl, de
         djnz    pd_tt
         ld      (sp_tn), hl
+        ld      a, h                    ; more than 32 tiles: left out (the game can't show
+        or      a                       ; it: its pattern half is 32)
+        ret     nz
+        ld      a, l
+        cp      33
+        ret     nc
         ld      de, (sp_pat)
         add     hl, de
         ld      de, SP_OUTN*64+1
@@ -2186,6 +2388,6 @@ sp_j        DB  0
 sp_L        DS  3
 sp_lb       DB  0
 sp_map      DS  32
-sp_hdr      DB  "NRSPR", 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+sp_hdr      DB  "NRSPR", 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 fn_spr      DB  "NEXTRUN.SPR", 0
 s_sprg      DB  "SCENERY GRAPHICS", 0

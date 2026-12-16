@@ -175,7 +175,9 @@ init_split1:
         ld      (road_pos+2), hl
         ld      a, SPLIT_PAGE - 40
         call    load_block              ; split track into pages 46-48
-        jp      track_in                ; its curves and width/height events
+        call    track_in                ; its curves and width/height events
+        ld      hl, SCN_ENTRY+15        ; and its scenery: the checkpoint
+        jp      sc_call
 
 ; width during the split: ((pos - 3Fh) << 3) + road_width_orig
 split_width:
@@ -352,7 +354,7 @@ next_level:
         call    b0_call
         ld      hl, stats_next          ; checkpoint sound, the new stage's lap time
         call    b0_call
-        ld      hl, SCN_ENTRY+3         ; its scenery list
+        ld      hl, SCN_ENTRY+12        ; its scenery list (the objects on the way stay)
         call    sc_call
         ld      hl, stage_hud
         jp      b0_call

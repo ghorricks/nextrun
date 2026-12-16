@@ -10,8 +10,9 @@
 ; Graphics: NEXTRUN.SPR (made by the converter from the player's sprite ROMs):
 ; the four smaller frames of each object, as 4-bit 16x16 patterns. Each frame
 ; drawn, the visible objects pick a frame and a hardware scale (x1, x2, x4) for
-; their size, get sprites (0-87; nearer ones higher, so on top), pattern room in
-; the half of pattern memory not on show, and one of 10 sprite palettes (6-15).
+; their size, get sprites (0-57; nearer ones higher, so on top), pattern room in
+; the half of pattern memory not on show (the car's smoke first), and one of 9 sprite
+; palettes (6-14).
 ; The ISR shows the new sprites with the new picture.
 ; ---------------------------------------------------------------------------
         INCLUDE "macros.inc"
@@ -52,13 +53,15 @@ V_YW        EQU 20
 V_LEN       EQU 22
 PAT_A       EQU 64                      ; 4-bit patterns 64-95 and 96-127: the two halves
 PAT_HALF    EQU 32                      ; (0-53: the car, 54-61: the passengers)
-NPAL        EQU 10                      ; sprite palettes 6-15
+NPAL        EQU 9                       ; sprite palettes 6-14 (15: the smoke)
 
         ORG     SCN_ENTRY
         jp      scn_init
         jp      scn_stage
         jp      scn_tick
         jp      scn_draw
+        jp      scn_list                ; +12 the next stage's list after the split (objects kept)
+        jp      scn_split               ; +15 the split section's list (the checkpoint)
 
 ; ---------------------------------------------------------------------------
 ; scn_init: at start-up: CPU 0's tables, NEXTRUN.SPR, empty buffers
@@ -201,6 +204,9 @@ sc_cc:
 ; scn_stage: a stage starts: its scenery list from the stage table
 scn_stage:
         call    scn_clear
+scn_list:
+        xor     a
+        ld      (scn_total), a          ; (no segment under way)
         ld      a, (scn_n)
         or      a
         ret     z
@@ -222,12 +228,27 @@ scn_stage:
         add     hl, de
         adc     a, 0
         call    rd32                    ; its scenery list
+sc_lst:
         ld      (scn_ptr), hl
         ld      (scn_ptr+2), a
         ; (sl_init, the arcade's start line, is not used: too much for the Next's sprites)
         ld      a, 1
         ld      (scn_live), a
         jp      rom_close
+
+; scn_split: the split section's scenery (ROAD_SEG_TABLE_SPLIT 1DFA4h + 8: the
+; checkpoint sign), from its position 0; the objects on the way stay
+scn_split:
+        xor     a
+        ld      (scn_total), a
+        ld      a, (scn_n)
+        or      a
+        ret     z
+        call    rom_open
+        ld      hl, 0DFACh
+        ld      a, 1
+        call    rd32
+        jp      sc_lst
 
 ; sl_init: OLevelObjs::init_startline_sprites: 68 entries of 16 bytes at CPU 0 2B70h:
 ; +0 control (bit 0 h-flip, bit 2 wide road), +1 draw_props, +3 palette, +4 type * 4,
@@ -1321,6 +1342,14 @@ scn_over    DB  0
 ; (type, n): n 0 = always left out, n >= 2 = keep 1 in n (counted per side, as patterns
 ; alternate left and right), type 0 ends a list. Made per stage from testing (the top band).
 sc_omit:
+        ld      a, (ix+O_FL)            ; the checkpoint (routines 4 its lit posts, 5 the
+        and     0F0h                    ; sign's bottom, 6 its top): always
+        cp      40h
+        jr      z, so_keep
+        cp      50h
+        jr      z, so_keep
+        cp      60h
+        jr      z, so_keep
         ld      a, (ix+O_TYPE)
         call    is_sign
         jr      z, so_keep              ; signs always stay
@@ -1563,6 +1592,7 @@ sd_assign:
         ld      (hs_left), a
         xor     a
         ld      (fc_n), a
+        call    sd_smoke
         ld      a, (nvis)
         or      a
         ret     z
@@ -1676,6 +1706,37 @@ sa_next:
         ld      a, (sa_i)
         or      a
         jp      nz, sa_l
+        ret
+
+; sd_smoke: the car's smoke (HUD page's record at SMK_REC) first: its frame's patterns
+; at the start of the half, the record and that pattern into the back buffer (+1F0h)
+sd_smoke:
+        NREG    57h, SCN_BUFPG
+        ld      a, 0FFh
+        ld      (ro_pg), a
+        ld      hl, (sd_buf)
+        inc     h
+        ld      l, SMK_BREC
+        ex      de, hl
+        ld      hl, SMK_REC
+        ld      bc, SMK_LEN
+        ldir
+        ld      a, (pp)
+        ld      (de), a
+        ld      a, (SMK_REC)
+        or      a
+        ret     z
+        ld      hl, (SMK_REC+1)
+        ld      (fc_tab), hl
+        ld      a, (pp)
+        ld      (fc_tab+2), a
+        ld      b, a
+        ld      a, (SMK_REC+7)
+        ld      (fc_tab+3), a
+        add     a, b
+        ld      (pp), a
+        ld      a, 1
+        ld      (fc_n), a
         ret
 
 ; pal_get: sprite palette (6-15) holding arcade palette A, loaded if need be; carry: none free
@@ -2176,7 +2237,7 @@ sw_np       DB  0
 sw_tx       DB  0
 sw_ty       DB  0
 sp_hdr      DS  16
-s_nrspr     DB  "NRSPR", 1
+s_nrspr     DB  "NRSPR", 3
 fn_spr      DB  "NEXTRUN.SPR", 0
 order       DS  SCN_OBJ
 vis         DS  SCN_OBJ*V_LEN

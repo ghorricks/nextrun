@@ -11,7 +11,8 @@
         jp      hud_init
         jp      hud_update
         jp      hd_inval
-        jp      bon_tick
+        jp      hd_tick                 ; +9 each game tick: the bonus, the smoke
+        jp      car_isr                 ; +12 (interrupt) the car and its smoke
 
 ; ---------------------------------------------------------------------------
 ; Next-Run: the arcade's HUD (bank 0, through b0_call), after CannonBall's OHud.
@@ -34,6 +35,7 @@ HP_TXT      EQU 3100h
 
 ; hud_init: the HUD pages from NEXTRUN.DAT, the palettes; everything drawn again
 hud_init:
+        call    smk_init
         ld      a, (hud_fidx)
         or      a
         ret     z
@@ -1181,3 +1183,6 @@ bon_secs    DW  0
 bt2_hi      DB  0
 bt2_lo      DB  0
 bt2_n       DB  0
+
+        INCLUDE "carspr.asm"
+        INCLUDE "smoke.asm"
