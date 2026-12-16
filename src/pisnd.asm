@@ -337,7 +337,7 @@ pi_music:
         add     hl, bc
         ld      a, (hl)
 pm_cmd:
-        jr      pi_cmd
+        jp      pi_cmd
 
 ; pi_stagec: stage passed: the checkpoint ding and voice, then the new lap time
 stats_next:
@@ -369,6 +369,126 @@ cp_time     DB  75, 0, 0, 0, 0, 0, 0, 0
             DB  55, 60, 60, 0, 0, 0, 0, 0
             DB  65, 62, 60, 65, 0, 0, 0, 0
             DB  56, 56, 56, 56, 56, 0, 0, 0
+
+; wheel_tick (every tick): which wheels are off the road and whether the car is
+; sliding in a bend, with the arcade's sounds (as OFerrari: the slip squeal 8Ah / 8Bh,
+; the off-road rumble A0h / A1h). wheel_st: 0 on, 1 left off, 2 right off, 3 both.
+wheel_tick:
+        ; the road the car is on: car_x - w or car_x + w, the nearer one
+        ld      hl, (car_x)
+        ld      de, (road_width+2)
+        or      a
+        sbc     hl, de
+        push    hl
+        call    abs_hl
+        ex      de, hl                  ; DE = |car_x - w|
+        ld      hl, (car_x)
+        ld      bc, (road_width+2)
+        add     hl, bc
+        push    hl
+        call    abs_hl                  ; HL = |car_x + w|
+        or      a
+        sbc     hl, de
+        pop     hl                      ; car_x + w
+        pop     de                      ; car_x - w
+        jr      nc, wt_0
+        ex      de, hl                  ; the nearer: car_x + w
+wt_0:
+        ex      de, hl                  ; HL = x on that road
+        push    hl
+        call    abs_hl
+        ld      b, 0
+        ld      de, 0D5h
+        call    cmps                    ; |x| <= D4h: on
+        jr      c, wt_s
+        ld      b, 3
+        ld      de, 105h
+        call    cmps                    ; |x| > 104h: both off
+        jr      nc, wt_s
+        pop     hl
+        push    hl
+        ld      b, 2                    ; x > 0: right wheels off, else left
+        bit     7, h
+        jr      z, wt_s
+        dec     b
+wt_s:
+        pop     hl
+        ld      a, b
+        ld      (wheel_st), a
+        ; sliding: steering hard (wheel 31h or more from the centre) in a bend, moving
+        ; sideways, not stopped
+        ld      c, 0
+        ld      hl, (speed)
+        ld      a, h
+        or      l
+        jr      z, wt_sl
+        ld      a, (wheel_st)
+        or      a
+        jr      nz, wt_sl               ; (only with the wheels on the road)
+        ld      a, (in_steer)
+        sub     80h
+        jp      p, wt_a
+        neg
+wt_a:
+        cp      31h
+        jr      c, wt_sl
+        ld      hl, (ROAD_X+2*170)      ; a bend: the road's far end well to one side
+        ld      de, (ROAD_X+2*511)
+        or      a
+        sbc     hl, de
+        call    abs_hl
+        ld      de, 40h
+        call    cmps
+        jr      c, wt_sl
+        ld      hl, (car_x)
+        ld      de, (wt_ox)
+        or      a
+        sbc     hl, de
+        jr      z, wt_sl
+        inc     c
+wt_sl:
+        ld      hl, (car_x)
+        ld      (wt_ox), hl
+        ld      a, (pi_on)
+        or      a
+        jr      z, wt_nos
+        ld      a, (wt_slip)            ; the squeal on / off as the slide starts / ends
+        cp      c
+        jr      z, wt_z
+        ld      a, 8Ah
+        bit     0, c
+        jr      nz, wt_c
+        inc     a
+wt_c:
+        call    pi_cmd
+wt_z:
+        ld      a, (wt_off)             ; the rumble as the wheels leave / rejoin the road
+        ld      b, a
+        ld      a, (wheel_st)
+        or      a
+        jr      z, wt_on
+        ld      a, b
+        or      a
+        jr      nz, wt_nos
+        ld      a, 0A0h
+        call    pi_cmd
+        jr      wt_nos
+wt_on:
+        ld      a, b
+        or      a
+        jr      z, wt_nos
+        ld      a, 0A1h
+        call    pi_cmd
+wt_nos:
+        ld      a, c
+        ld      (wt_slip), a
+        ld      (car_slip), a
+        ld      a, (wheel_st)
+        ld      (wt_off), a
+        ret
+wt_ox       DW  0
+wt_slip     DB  0
+wt_off      DB  0
 
 ; pi_cmd: sound command A
 pi_cmd:

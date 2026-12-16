@@ -218,10 +218,15 @@ hu_g:
         ld      bc, 0313h               ; (the middle of the bottom band)
         cp      0FEh
         jr      nz, hu_f
+        ld      b, 6                    ; F off: digits and label blank
+hu_fb:
+        push    bc
+        ld      b, 3
         ld      de, 0
         call    hud_put
-        ld      de, 0
-        call    hud_put
+        pop     de
+        ld      b, d
+        djnz    hu_fb
         jr      hu_st
 hu_f:
         call    bin_dig
@@ -236,6 +241,14 @@ hu_f:
         add     a, 30h
         ld      e, a
         ld      d, 84h
+        call    hud_put
+        ld      de, 0                   ; " FPS" (the font, grey)
+        call    hud_put
+        ld      de, 8446h
+        call    hud_put
+        ld      de, 8450h
+        call    hud_put
+        ld      de, 8453h
         call    hud_put
 hu_st:
         ; stage number: row 3 column 35, green

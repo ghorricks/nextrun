@@ -141,7 +141,9 @@ scn_n           DB 0
 hud_fidx        DB 0                    ; the arcade's HUD (2 pages): first file page, count
 hud_n           DB 0
 bon_st          DB 0                    ; goal bonus: 0 off, 1 braking, 2 pause, 3 count, 4 shown, 5 done
-bon_txt         DB 0                    ; its text rows shown (the copper)
+bon_txt         DB 0
+wheel_st        DB 0                    ; 0 on the road, 1 left wheels off, 2 right, 3 both
+car_slip        DB 0                    ; 1: sliding in a bend (smoke, squeal)                    ; its text rows shown (the copper)
 st_score        DS 4                    ; BCD, low byte first
 st_time         DB 0
 st_tsub         DB 0

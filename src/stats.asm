@@ -32,6 +32,7 @@ stats_stage:
 ; stats_tick: one arcade tick (30 a second)
 stats_tick:
         call    pi_tick                 ; Pi sound: music requests, engine note
+        call    wheel_tick              ; wheels off the road, sliding: their sounds
         ld      hl, HUD_ENTRY+9         ; the goal's bonus
         call    hd_call
         ld      a, (bon_st)             ; (the time stops at the goal)
