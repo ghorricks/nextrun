@@ -23,7 +23,8 @@ SCN_PAGES   EQU 24
 PG_SND      EQU 172                     ; sound ROMs while building (28 pages, 2MB)
 SND_PAGES   EQU 28
 DAT_PAGES   EQU 59                      ; written first (header count fixed by hz_build)
-DAT_TOTAL   EQU 125                     ; with the horizon blocks (progress only)
+DAT_TOTAL   EQU 168                     ; pages written in all (progress only): NEXTRUN.DAT
+                                        ; with the horizon blocks (125), NEXTRUN.SPR (43)
 PG_PATS     EQU 36                      ; car patterns built here (3 pages: 36-38)
 
 ; tables live in the input-buffer page (slot 7) while inflating
@@ -809,6 +810,10 @@ ow_pg:
         ld      c, DAT_TOTAL
         call    div16_8                 ; HL = percent
         ld      a, l
+        cp      100
+        jr      c, wp_c
+        ld      a, 99                   ; (at most 99%)
+wp_c:
         ld      b, '0'-1
 wp_t:
         inc     b
