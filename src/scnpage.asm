@@ -586,6 +586,11 @@ ss_y7:
         sbc     hl, de
         ld      a, 0
         jr      c, ss_w
+        ld      a, (ix+O_FL)            ; (routines 4-6, the checkpoint: never; as
+        sub     40h                     ; set_spr_zoom_priority, right side always beyond
+        cp      30h                     ; the road width)
+        ld      a, 0
+        jr      c, ss_w
         inc     a
 ss_w:
         ld      (ix+O_WIDE), a

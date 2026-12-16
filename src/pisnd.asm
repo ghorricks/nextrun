@@ -407,10 +407,10 @@ wt_0:
         jr      nc, wt_s
         pop     hl
         push    hl
-        ld      b, 2                    ; x > 0: right wheels off, else left
-        bit     7, h
+        ld      b, 1                    ; x > 0 (car_x grows to the left): the left
+        bit     7, h                    ; wheels off, else the right
         jr      z, wt_s
-        dec     b
+        inc     b
 wt_s:
         pop     hl
         ld      a, b
