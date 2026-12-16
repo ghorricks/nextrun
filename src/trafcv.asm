@@ -2,16 +2,18 @@
 ; Next-Run: the traffic pictures for NEXTRUN.SPR (converter, HUD page in slot 6 while the
 ; sprite ROM halves are in: tools/sprites.py traffic_section, the same steps and integers).
 ;
-; The 27 pictures (traffic props' kinds x 3 angles x flat / uphill) at 9 sizes (128 .. 20
+; The 27 pictures (traffic props' kinds x 3 angles x flat / uphill) at 12 sizes (256 .. 20
 ; / 256 of the biggest frame), each sampled nearest-pixel from the arcade's smallest frame
 ; at least that tall. Index page TRF_IDX_PG: picture p, size i at p * 96 + i * 8: first
 ; pattern (LE), tiles across, down, width, rows; map (kind * 8 + uphill * 4 + angle) at
 ; 1800h. Patterns from TRF_PAT_PG (7 pages at most). Written through slot 0.
 ; ---------------------------------------------------------------------------
 
-TRF_IDX_PG  EQU 216
-TRF_PAT_PG  EQU 217
-TRF_MAXPAT  EQU 7*64
+TRF_IDX_PG  EQU 49                      ; the game's pages (scnpage loads them there)
+TRF_PAT_PG  EQU 50
+TRF_MAXPAT  EQU 23*64
+TC_IDX      EQU 172                     ; the converter's (PG_SND: the sound ROMs are written)
+TC_PAT      EQU 173
 R_TPROPS    EQU 4CFAh                   ; CPU 0: traffic props, 20 x 8
 R_TDATA     EQU 5424h                   ; traffic pictures: kind * 32 + angle * 4 (+16 uphill)
 
@@ -35,7 +37,7 @@ tc_il:
         ld      hl, tc_i
         inc     (hl)
         ld      a, (hl)
-        cp      9
+        cp      12
         jr      c, tc_il
         ld      hl, tc_p
         inc     (hl)
@@ -53,8 +55,8 @@ tc_done:
 
 ; tc_init: pages cleared, the index's map FFh, the picture list
 tc_init:
-        ld      b, 8
-        ld      a, TRF_IDX_PG
+        ld      b, 24
+        ld      a, TC_IDX
 ti_c:
         push    bc
         push    af
@@ -68,7 +70,7 @@ ti_c:
         pop     bc
         inc     a
         djnz    ti_c
-        NREG    50h, TRF_IDX_PG
+        NREG    50h, TC_IDX
         ld      hl, 1800h
         ld      de, 1801h
         ld      bc, 0FFh
@@ -271,7 +273,12 @@ tc_one:
         ld      hl, tc_sizes
         add     hl, bc
         ld      a, (hl)
-        ld      d, a                    ; m
+        ld      d, a                    ; m (0: 256, the frame's own height)
+        or      a
+        jr      nz, to_m
+        ld      a, e
+        jr      to_h1
+to_m:
         ld      a, e
         or      a
         jr      nz, to_h0
@@ -450,7 +457,7 @@ to_wn:
         sbc     hl, de
         ret     nc
         ; index: p * 96 + i * 8
-        NREG    50h, TRF_IDX_PG
+        NREG    50h, TC_IDX
         ld      a, (tc_p)
         ld      e, a
         ld      d, 96
@@ -512,7 +519,7 @@ to_at:
         ld      a, (tc_dr)
         cp      b
         call    nz, tc_decode
-        ; this row's first byte: (tc_pat + (y >> 4) * tw) * 128 + (y & 15) * 8
+        ; this row's first pattern tc_pat + (y >> 4) * tw, its byte (y & 15) * 8
         ld      a, (tc_y)
         rrca
         rrca
@@ -525,21 +532,13 @@ to_at:
         MULDE
         ld      hl, (tc_pat)
         add     hl, de
-        xor     a
-        srl     h
-        rr      l
-        rra
-        ld      h, l
-        ld      l, a                    ; HL = g * 128
+        ld      (tc_ob), hl
         ld      a, (tc_y)
         and     0Fh
         add     a, a
         add     a, a
         add     a, a
-        ld      e, a
-        ld      d, 0
-        add     hl, de
-        ld      (tc_ob), hl
+        ld      (tc_ry), a
         ; the samples across
         ld      hl, (tc_step)
         srl     h
@@ -564,40 +563,45 @@ to_col:
         cp      15
         jr      z, to_cn
         ld      c, a
-        ; byte (x >> 4) * 128 + (x & 15) >> 1
+        ; pattern g = row's + x >> 4: page TC_PAT + g >> 6, byte (g & 63) * 128 + ...
         ld      hl, (tc_x)
+        srl     h
+        rr      l
+        srl     h
+        rr      l
+        srl     h
+        rr      l
+        srl     h
+        rr      l
+        ld      de, (tc_ob)
+        add     hl, de                  ; g
         ld      a, l
+        and     3Fh
+        ld      e, a
+        ld      a, h                    ; page: g >> 6
+        add     a, a
+        add     a, a
+        ld      b, a
+        ld      a, l
+        rlca
+        rlca
+        and     3
+        or      b
+        add     a, TC_PAT
+        NREGA   50h
+        xor     a
+        srl     e
+        rra
+        ld      d, e
+        ld      e, a                    ; DE = (g & 63) * 128
+        ld      a, (tc_x)
         and     0Fh
         srl     a
-        ld      e, a
-        ld      d, 0
-        srl     h
-        rr      l
-        srl     h
-        rr      l
-        srl     h
-        rr      l
-        srl     h
-        rr      l                       ; x >> 4
-        xor     a
-        srl     h
-        rr      l
-        rra
-        ld      h, l
-        ld      l, a                    ; * 128
+        ld      hl, tc_ry
+        add     a, (hl)
+        ld      l, a
+        ld      h, 0
         add     hl, de
-        ld      de, (tc_ob)
-        add     hl, de                  ; offset in the pattern pages
-        ld      a, h
-        rlca
-        rlca
-        rlca
-        and     7
-        add     a, TRF_PAT_PG
-        NREGA   50h
-        ld      a, h
-        and     1Fh
-        ld      h, a
         ld      a, (tc_x)
         and     1
         ld      a, c
@@ -620,7 +624,7 @@ to_cn:
         jr      nc, to_col
         ld      hl, tc_ax+2
         inc     (hl)
-        jr      to_col
+        jp      to_col
 to_rowd:
         ld      hl, tc_y
         inc     (hl)
@@ -789,7 +793,7 @@ td_p:
         jr      nz, td_p
         ret
 
-tc_sizes    DB  128, 102, 81, 64, 51, 40, 32, 25, 20
+tc_sizes    DB  0, 203, 161, 128, 102, 81, 64, 51, 40, 32, 25, 20
 tc_np       DB  0
 tc_p        DB  0
 tc_i        DB  0
@@ -803,6 +807,7 @@ tc_th       DB  0
 tc_cr       DB  0
 tc_dr       DB  0
 tc_y        DB  0
+tc_ry       DB  0
 tc_pat      DW  0
 tc_tn       DW  0
 tc_step     DW  0

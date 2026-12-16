@@ -1379,7 +1379,7 @@ sb_wd:
         jr      z, sb_wt
         ld      b, a
         inc     b
-        ld      a, 216
+        ld      a, 172                  ; (trafcv.asm TC_IDX)
 sb_tw:
         push    bc
         push    af

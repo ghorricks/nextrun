@@ -376,10 +376,8 @@ hz_views:
 ; stage's first on the right; the window moves up from s0 (the scenery right to left,
 ; as the arcade's split scroll on screen) round the ring to 704 (the new view)
 pan_view:
-        ld      a, (road_ctrl)          ; right-hand road (3): scenery right to left
-        cp      3
-        jr      z, pv_up
-        ld      l, (ix+16)              ; left-hand: the window moves down, left to right
+        jr      pv_up                   ; both forks: scenery right to left
+        ld      l, (ix+16)              ; (left to right: the window moving down)
         ld      h, (ix+17)
         push    hl
         ld      de, 320                 ; distance (s0 + 320) & 3FFh

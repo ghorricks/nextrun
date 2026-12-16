@@ -981,34 +981,31 @@ td_zl:
 td_za:
         add     hl, de                  ; zoom
         add     hl, hl                  ; size (/ 256)
-        ; scale: halve while over 144 (x2, x4)
+        ; scale: x2 over 290 (the trucks' doubled zoom)
         ld      c, 0
-td_sc:
-        ld      de, 145
-        or      a
+        ld      de, 291
         push    hl
+        or      a
         sbc     hl, de
         pop     hl
         jr      c, td_sd
-        ld      a, c
-        cp      2
-        jr      z, td_sd
         inc     c
         srl     h
         rr      l
-        jr      td_sc
 td_sd:
         ld      a, c
         ld      (tr_s), a
-        ; the stored size nearest: 128, 102, 81, 64, 51, 40, 32, 25, 20
-        ld      a, h
-        or      a
-        ld      a, 255
-        jr      nz, td_sz
-        ld      a, l
-td_sz:
-        ld      hl, tr_sth
+        ; the stored size nearest: 256, 203, 161, 128, 102, 81, 64, 51, 40, 32, 25, 20
+        ld      de, 228
         ld      b, 0
+        push    hl
+        or      a
+        sbc     hl, de
+        pop     hl
+        jr      nc, td_sg               ; >= 228: 256
+        ld      a, l
+        ld      hl, tr_sth
+        inc     b
 td_si:
         cp      (hl)
         jr      nc, td_sg
@@ -1016,7 +1013,7 @@ td_si:
         inc     b
         ld      c, a
         ld      a, b
-        cp      8
+        cp      11
         ld      a, c
         jr      c, td_si
 td_sg:
@@ -1166,7 +1163,7 @@ td_xw:                                  ; HL = xw1, + road width * 2 on the righ
         add     hl, de
         ret
 
-tr_sth      DB  114, 91, 72, 57, 45, 36, 28, 22   ; between the sizes
+tr_sth      DB  181, 144, 114, 91, 72, 57, 45, 36, 28, 22   ; between the sizes (from 203)
 
 trf_tab     DS  NTRF*T_LEN
 tr_ord      DS  NTRF*2

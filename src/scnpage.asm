@@ -141,13 +141,13 @@ si_pp:
         jr      c, si_close
         inc     c
         djnz    si_pp
-        ld      a, (sp_hdr+7)           ; the traffic: its index and patterns (216-223)
+        ld      a, (sp_hdr+7)           ; the traffic: its index and patterns (49-72)
         dec     a
-        cp      7
+        cp      23
         jr      nc, si_ok
         add     a, 2
         ld      b, a
-        ld      c, 216
+        ld      c, 49
 si_tp:
         push    bc
         ld      a, c
