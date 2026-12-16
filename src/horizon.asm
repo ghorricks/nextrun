@@ -28,6 +28,11 @@ pan_step:
         ld      de, (pan_p0)
         or      a
         sbc     hl, de
+        jr      nc, ps_go
+        ld      a, 1                    ; not there yet: the old view
+        ld      (hz_pan), a
+        ret
+ps_go:
         ld      a, (pan_len)
         ld      c, a
         ld      b, 0
@@ -56,6 +61,8 @@ ps_k:
 pan_end:
         xor     a
         ld      (hz_pan), a
+        inc     a                       ; on at the bend's target view (no slide back)
+        ld      (hz_snap), a
         ld      hl, 0
         ld      (hz_hscr), hl
         ld      (hz_hscr+2), hl
@@ -366,17 +373,19 @@ hz_views:
         jp      hz_view
 
 ; pan_view: layer IX during a stage change: the old table on the left, the new
-; stage's first on the right, the window moving from s0 to 704 (the new view)
+; stage's first on the right; the window moves down from s0, as the arcade's split
+; scroll, round the ring to 704 (= -320, the new view)
 pan_view:
         ld      l, (ix+16)
         ld      h, (ix+17)
         push    hl
-        ex      de, hl
-        ld      hl, 704
-        or      a
-        sbc     hl, de
+        ld      de, 320                 ; distance (s0 + 320) & 3FFh
+        add     hl, de
+        ld      a, h
+        and     3
+        ld      h, a
         srl     h
-        rr      l                       ; (704 - s0) / 2
+        rr      l                       ; / 2
         ld      a, (hz_pan)
         call    mul_hl_a                ; * k (k <= 128)
         ld      b, 6
@@ -384,8 +393,13 @@ pv_s:
         srl     h
         rr      l
         djnz    pv_s
-        pop     de
-        add     hl, de
+        ex      de, hl
+        pop     hl
+        or      a
+        sbc     hl, de                  ; s0 - distance * k / 128
+        ld      a, h
+        and     3
+        ld      h, a
         ld      (ix+10), l
         ld      (ix+11), h
         ld      a, (ix+18)
