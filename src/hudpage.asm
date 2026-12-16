@@ -160,7 +160,7 @@ hu_s1:
         pop     de
         ld      a, d
         call    hu_lapd
-        ; speed: big digits, bottom columns 3-5 (blank leading zeros)
+        ; speed: big digits, bottom columns 0-2 (blank leading zeros)
         ld      hl, (speed)
         ld      e, 0
 hu_h:
@@ -188,34 +188,34 @@ hu_v2:
 hu_v3:
         push    de
         ld      a, c
-        ld      bc, 0203h
+        ld      bc, 0200h
         ld      hl, 8C60h
         call    hu_one
         pop     de
         push    de
         ld      a, e
-        ld      bc, 0204h
+        ld      bc, 0201h
         ld      hl, 8C60h
         call    hu_one
         pop     de
         ld      a, d
-        ld      bc, 0205h
+        ld      bc, 0202h
         ld      hl, 8C60h
         call    hu_one
-        ; gear: H (green) or L (grey) at row 3 column 9
+        ; gear: H (green) or L (grey) at row 3 column 6
         ld      de, 844Ch
         ld      a, (gear)
         or      a
         jr      z, hu_g
         ld      de, 9248h
 hu_g:
-        ld      bc, 0309h
+        ld      bc, 0306h
         call    hud_put
-        ; revs from speed and gear (0-20), the bar at row 3 columns 11-20
+        ; revs from speed and gear (0-20), the bar at row 3 columns 8-17
         call    hu_revs
-        ; frames per second (F): row 3 columns 0-1, the font's grey
+        ; frames per second (F): row 3 columns 19-20, the font's grey
         call    hu_fps
-        ld      bc, 0300h               ; (bottom left, before the speed)
+        ld      bc, 0313h               ; (the middle of the bottom band)
         cp      0FEh
         jr      nz, hu_f
         ld      de, 0
@@ -353,7 +353,7 @@ hr_k:
         ld      a, 20
 hr_c:
         ld      (hr_v), a
-        ld      bc, 030Bh
+        ld      bc, 0308h
         ld      l, 1                    ; i = 2k + 1
 huhr_l:
         ld      a, l                    ; colour: i >= 14 red, i <= 9 white, else green
@@ -475,6 +475,7 @@ huhl_n:
         ld      a, (hl)
         cp      0FFh
         ret     z
+        ld      (hl_o), a
         inc     hl
         push    hl
         ld      l, a
@@ -513,6 +514,16 @@ huhl_n:
 hl_r:
         dec     a
         ld      b, a
+        ld      a, (hl_o)               ; km/h: 3 columns left (the speed is at the far left)
+        cp      34h
+        jr      z, hl_k
+        cp      40h
+        jr      nz, hl_k0
+hl_k:
+        dec     c
+        dec     c
+        dec     c
+hl_k0:
         pop     hl
 hl_t:
         ld      e, (hl)
@@ -531,6 +542,7 @@ hl_t:
 ; label blocks (offsets from BC3Eh): SCORE, TIME, KPH, STAGE, LAP (two rows each)
 hlbl        DB  00h, 0Eh, 1Ch, 28h, 34h, 40h, 4Ch, 5Ah, 9Ch, 0A8h, 0FFh
 hl_c        DB  0
+hl_o        DB  0
 hl_a        DB  0
 
 ; hud_put: tile word DE into the cell at row B, column C (C + 1 after)

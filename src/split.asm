@@ -107,7 +107,7 @@ cs_bon:
         or      a
         jr      nz, cs_ng
         call    pos16
-        ld      de, ROAD_END-80h
+        ld      de, ROAD_END            ; at the stage's end (its road goes on 320 more)
         call    cmps
         jr      c, cs_ng
         ld      a, 1
@@ -120,7 +120,11 @@ cs_ng:
         ld      a, (stage_off)
         cp      32                      ; rows 0-3 split; the last row: the goal
         jp      c, init_split1
-        ld      hl, 0                   ; stopped at the end of the road
+        call    pos16                   ; braking: stopped by force before the road's data
+        ld      de, ROAD_END+100h       ; runs out
+        call    cmps
+        ret     c
+        ld      hl, 0
         ld      (speed), hl
         ret
 cs_state:
