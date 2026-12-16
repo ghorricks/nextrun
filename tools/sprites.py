@@ -183,7 +183,11 @@ def scenery_types(rom0):
 
 R_TPROPS = 0x4CFA                                  # traffic properties: 20 entries of 8 bytes
 R_TDATA = 0x5424                                   # traffic pictures: kind * 32 + angle * 4 (+16 uphill)
-T_SIZES = (256, 203, 161, 128, 102, 81, 64, 51, 40, 32, 25, 20)   # x 1/256: 3 sizes a halving
+T_SIZES = (128, 102, 81, 64, 51, 40, 32, 25, 20)   # x 1/256: 3 sizes a halving (the game
+                                                   # shows the 3 biggest arcade sizes at x2: 256, 203, 161)
+
+
+T_MAXPAT = 7 * 64                                  # the game's room: pages 217-223 (index at 216)
 
 
 def traffic_pictures(rom0):
@@ -254,6 +258,8 @@ def traffic_section(rom0, words):
                 wk, hk1, rows = decode_frame(rom0, words, fa)
                 w, out = traffic_scaled(rows, step)
                 tw, th, pp = to_patterns(w, len(out), out)
+                if len(pats) + len(pp) > T_MAXPAT:
+                    continue
                 struct.pack_into("<HBBBB", idx, p * 96 + i * 8, len(pats), tw, th, w, len(out))
                 pats += pp
     return idx, pats

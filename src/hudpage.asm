@@ -13,6 +13,7 @@
         jp      hd_inval
         jp      hd_tick                 ; +9 each game tick: the bonus, the smoke
         jp      car_isr                 ; +12 (interrupt) the car and its smoke
+        jp      tc_half                 ; +15 (converter) a sprite ROM half's traffic pictures
 
 ; ---------------------------------------------------------------------------
 ; Next-Run: the arcade's HUD (bank 0, through b0_call), after CannonBall's OHud.
@@ -1186,3 +1187,4 @@ bt2_n       DB  0
 
         INCLUDE "carspr.asm"
         INCLUDE "smoke.asm"
+        INCLUDE "trafcv.asm"

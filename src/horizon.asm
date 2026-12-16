@@ -373,30 +373,35 @@ hz_views:
         jp      hz_view
 
 ; pan_view: layer IX during a stage change: the old table on the left, the new
-; stage's first on the right; the window moves down from s0, as the arcade's split
-; scroll, round the ring to 704 (= -320, the new view)
+; stage's first on the right; the window moves up from s0 (the scenery right to left,
+; as the arcade's split scroll on screen) round the ring to 704 (the new view)
 pan_view:
-        ld      l, (ix+16)
+        ld      a, (road_ctrl)          ; right-hand road (3): scenery right to left
+        cp      3
+        jr      z, pv_up
+        ld      l, (ix+16)              ; left-hand: the window moves down, left to right
         ld      h, (ix+17)
         push    hl
         ld      de, 320                 ; distance (s0 + 320) & 3FFh
         add     hl, de
-        ld      a, h
-        and     3
-        ld      h, a
-        srl     h
-        rr      l                       ; / 2
-        ld      a, (hz_pan)
-        call    mul_hl_a                ; * k (k <= 128)
-        ld      b, 6
-pv_s:
-        srl     h
-        rr      l
-        djnz    pv_s
+        call    pv_dist
         ex      de, hl
         pop     hl
         or      a
         sbc     hl, de                  ; s0 - distance * k / 128
+        jr      pv_set
+pv_up:
+        ld      l, (ix+16)
+        ld      h, (ix+17)
+        push    hl
+        ex      de, hl
+        ld      hl, 704                 ; distance (704 - s0) & 3FFh
+        or      a
+        sbc     hl, de
+        call    pv_dist
+        pop     de
+        add     hl, de                  ; s0 + distance * k / 128
+pv_set:
         ld      a, h
         and     3
         ld      h, a
@@ -408,6 +413,21 @@ pv_s:
         add     a, a
         add     a, a
         ld      (ix+13), a
+        ret
+
+pv_dist:                                ; HL = (HL & 3FFh) * k / 128
+        ld      a, h
+        and     3
+        ld      h, a
+        srl     h
+        rr      l
+        ld      a, (hz_pan)
+        call    mul_hl_a
+        ld      b, 6
+pv_s:
+        srl     h
+        rr      l
+        djnz    pv_s
         ret
 
 mul_hl_a:                               ; HL = HL * A (16-bit)

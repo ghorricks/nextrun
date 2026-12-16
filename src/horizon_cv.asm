@@ -1322,6 +1322,8 @@ sb_half:
         cp      0Fh                     ; its 4 files
         jp      nz, sb_zfail
         call    sp_frames
+        NREG    56h, HUD_PAGE           ; and the traffic pictures (HUD page: trafcv.asm)
+        call    HUD_ENTRY+15
         ld      hl, sp_half
         inc     (hl)
         ld      a, (hl)
@@ -1372,6 +1374,23 @@ sb_w:
         inc     (hl)
         jr      sb_w
 sb_wd:
+        ld      a, (sp_hdr+7)           ; the traffic: its index page, its patterns
+        or      a
+        jr      z, sb_wt
+        ld      b, a
+        inc     b
+        ld      a, 216
+sb_tw:
+        push    bc
+        push    af
+        call    out_write_p
+        pop     bc
+        ld      a, b
+        pop     bc
+        jr      c, sb_wfail
+        inc     a
+        djnz    sb_tw
+sb_wt:
         call    map_std
         ld      a, (dfh)
         call    f_close
