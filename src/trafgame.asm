@@ -119,7 +119,9 @@ tt_l:
 ; maximum (normal difficulty: 3, 4, 5, 6, 7)
 tr_spawn:
         ld      a, (bon_st)
-        or      a
+        ld      b, a
+        ld      a, (start_st)           ; (not during the start's countdown)
+        or      b
         ret     nz
         ld      hl, tr_spc
         inc     (hl)
@@ -149,7 +151,7 @@ ts_w1:
         ld      a, 1
         ld      (tr_pcy), a
 ts_nw:
-        ld      a, (stage_off)
+        ld      a, (stage_off)      ; the stage's maximum: 4, 4, 5, 5, 6
         rrca
         rrca
         rrca
@@ -158,7 +160,8 @@ ts_nw:
         jr      c, ts_m
         ld      a, 4
 ts_m:
-        add     a, 3
+        srl     a
+        add     a, 4
         ld      b, a
         call    tr_active
         cp      b

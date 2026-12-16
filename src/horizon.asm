@@ -120,6 +120,13 @@ hz_target:
         pop     bc
         ex      de, hl
         add     hl, bc
+        ld      a, (split_state)        ; the right fork (its route chosen): its bends are
+        cp      4                       ; the left's mirrored, so the view's too
+        jr      c, ht_nm
+        ld      a, (hz_pdir)
+        or      a
+        call    z, neg_hl
+ht_nm:
         ld      (ht_x), hl              ; x
         ; |y| > |x| ?
         call    abs_hl
@@ -376,8 +383,10 @@ hz_views:
 ; stage's first on the right; the window moves up from s0 (the scenery right to left,
 ; as the arcade's split scroll on screen) round the ring to 704 (the new view)
 pan_view:
-        jr      pv_up                   ; both forks: scenery right to left
-        ld      l, (ix+16)              ; (left to right: the window moving down)
+        ld      a, (hz_pdir)            ; right fork (0): scenery right to left
+        or      a
+        jr      z, pv_up
+        ld      l, (ix+16)              ; left fork: left to right (the window moving down)
         ld      h, (ix+17)
         push    hl
         ld      de, 320                 ; distance (s0 + 320) & 3FFh
@@ -959,6 +968,7 @@ hz_ar   DB      PG_HZ, 10h, 00h, 0, 0
 hz_act  DB      0                       ; the block shown
 hz_nxt  DB      0                       ; the block coming in
 hz_pan  DB      0                       ; stage change pan step 1-128 (0 = none)
+hz_pdir DB      0                       ; its way: 0 right fork, FFh left
 pan_p0  DW      0                       ; road position where the pan started
 pan_len DB      0                       ; positions to the end of that bend
 rc_tab  DB      0

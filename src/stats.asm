@@ -31,6 +31,7 @@ stats_stage:
 
 ; stats_tick: one arcade tick (30 a second)
 stats_tick:
+        call    start_tick              ; the start's countdown: lights, signals, voice
         call    pi_tick                 ; Pi sound: music requests, engine note
         call    wheel_tick              ; wheels off the road, sliding: their sounds
         ld      hl, HUD_ENTRY+9         ; the goal's bonus, the traffic, the smoke
@@ -42,6 +43,9 @@ stats_tick:
         xor     a
         ld      (trf_snd), a
 sk_ts:
+        ld      a, (start_st)           ; (the time waits for the start)
+        or      a
+        jr      nz, sk_lap
         ld      a, (bon_st)             ; (the time stops at the goal)
         or      a
         jr      nz, sk_lap
@@ -224,3 +228,39 @@ dh_same:
 
 
 
+
+; start_tick: the arcade's GS_INIT_GAME .. GS_START3: "get ready" and the crowd, then
+; signal 1 after 80 ticks and again after 30, signal 2 after 30 more: go (OOutrun::main)
+start_tick:
+        ld      a, (start_snd)
+        or      a
+        jr      z, sti_n
+        xor     a
+        ld      (start_snd), a
+        ld      a, 8Eh                  ; STOP_CHEERS, VOICE_GETREADY, INIT_CHEERS
+        call    pi_cmd
+        ld      a, 9Fh
+        call    pi_cmd
+        ld      a, 8Dh
+        call    pi_cmd
+sti_n:
+        ld      a, (start_st)
+        or      a
+        ret     z
+        ld      hl, start_cnt
+        dec     (hl)
+        ret     p
+        ld      (hl), 30
+        ld      hl, start_st
+        ld      a, (hl)
+        inc     (hl)
+        ld      (lights_k), a           ; the lights: the next step
+        cp      3
+        ld      a, 94h                  ; SIGNAL1
+        jp      nz, pi_cmd
+        xor     a
+        ld      (start_st), a
+        ld      a, 95h                  ; SIGNAL2, STOP_CHEERS: go
+        call    pi_cmd
+        ld      a, 8Eh
+        jp      pi_cmd

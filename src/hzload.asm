@@ -27,9 +27,6 @@ hz_load0:
         ld      (hz_on), a
         ret
 
-PAN_P0      EQU 6Dh                     ; the arcade's split scroll moves between these
-PAN_P1      EQU 0A1h                    ; road positions (H_SCROLL_TABLE 30B00h)
-
 ; hz_next0: stage A's horizon into the other block, then pan to it
 hz_next0:
         ld      (hl_st), a
@@ -76,11 +73,38 @@ hn_b:
         ld      ix, hz_bg
         call    hn_layer
         call    hz_clear
-        ; the pan as the arcade's split (OTiles::split_tilemaps, H_SCROLL_TABLE): by the
-        ; split's road position, from 6Dh to A1h, whichever fork
-        ld      hl, PAN_P0
-        ld      (pan_p0), hl
-        ld      a, PAN_P1-PAN_P0
+        ; the pan over the fork's first bend (from its start to its end); its way by the
+        ; fork: left (route_sel FFh) left to right, right to left on the right
+        ld      a, (route_sel)
+        ld      (hz_pdir), a
+        ld      hl, (road_pos+2)
+        ld      de, CURV
+        add     hl, de
+        ld      bc, (road_pos+2)
+hn_s0:
+        ld      a, (hl)                 ; not on the bend yet: up to its start
+        or      a
+        jr      nz, hn_s1
+        inc     hl
+        inc     bc
+        jr      hn_s0
+hn_s1:
+        ld      (pan_p0), bc
+        ld      b, 0
+hn_s2:
+        ld      a, (hl)                 ; then to its end
+        or      a
+        jr      z, hn_s3
+        inc     hl
+        inc     b
+        jr      nz, hn_s2
+        dec     b
+hn_s3:
+        ld      a, b
+        or      a
+        jr      nz, hn_s4
+        inc     a
+hn_s4:
         ld      (pan_len), a
         ld      a, 1
         ld      (hz_pan), a

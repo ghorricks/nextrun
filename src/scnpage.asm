@@ -220,6 +220,12 @@ sc_cc:
 ; scn_stage: a stage starts: its scenery list from the stage table
 scn_stage:
         call    scn_clear
+        ld      a, (stage)              ; stage 1: the start's lights and signs
+        or      a
+        jr      nz, scn_list
+        call    rom_open
+        call    sl_init
+        call    rom_close
 scn_list:
         xor     a
         ld      (scn_total), a          ; (no segment under way)
@@ -281,12 +287,12 @@ sl_l:
         ld      c, a
         and     1
         ld      (ix+O_FL), a            ; mirrored; routine 0
-        pop     de                      ; (B: entries left; 20 and fewer: the crowd, 48-67,
-        push    de                      ; do_sprite_routine 8: zoom 2, half size)
+        pop     de                      ; (B: entries left: 68 - the entry)
+        push    de
         ld      a, d
-        cp      21
-        jr      nc, sl_z1
-        set     3, (ix+O_FL)
+        cp      24                      ; 44: the lights (routine 4, the countdown)
+        jr      nz, sl_z1
+        set     6, (ix+O_FL)
 sl_z1:
         ld      a, c
         rrca
@@ -316,13 +322,12 @@ sl_z1:
         ld      (ix+O_YW+1), h
         ld      e, 10
         call    sl_rd16
-        ld      a, (ix+O_TYPE)          ; the crowd on the road (types 89h, 8Bh-8Fh): left out
-        cp      89h                     ; for now, so the banner, flag man, lights and signs
-        jr      z, sl_drop              ; get the sprites
-        cp      8Bh
+        pop     de                      ; only entries 44-47 (the lights, the sign, the
+        push    de                      ; start banner's halves): the sprites are few
+        ld      a, d
+        sub     21
+        cp      4
         jr      c, sl_keep
-        cp      90h
-        jr      nc, sl_keep
 sl_drop:
         ld      hl, 0                   ; (z 0: a free slot)
 sl_keep:
@@ -629,21 +634,6 @@ ss_next:
 ; ---------------------------------------------------------------------------
 ; scn_draw: once a frame, after the road: the visible objects as sprites
 scn_draw:
-        ld      a, 0FDh                 ; D: debug text on / off (new presses)
-        in      a, (0FEh)
-        cpl
-        and     04h
-        ld      hl, dbg_old
-        ld      b, (hl)
-        ld      (hl), a
-        jr      z, sdd_n
-        ld      a, b
-        or      a
-        jr      nz, sdd_n
-        ld      a, (DBG_ON)
-        xor     1
-        ld      (DBG_ON), a
-sdd_n:
         ld      a, (scn_live)
         or      a
         ret     z
@@ -671,9 +661,6 @@ sd_h0:
         call    sd_collect
         call    sd_sort
         call    sd_band                 ; (after sd_assign, below: last frame's result)
-        ld      a, (DBG_ON)
-        or      a
-        call    nz, dbg_text
         call    sd_assign
         call    sd_write
         call    sd_upload
@@ -1004,7 +991,21 @@ sc_ayd:
 sv_ns:
         ld      (iy+V_Z), l
         ld      (iy+V_Z+1), h
+        ld      a, (ix+O_FL)            ; lights (routine 4): the countdown's palette,
+        and     0F0h                    ; 7Ah + step (3: go) + the stage row
+        cp      40h
         ld      a, (ix+O_PAL)
+        jr      nz, sc_pl
+        ld      a, (stage_off)
+        rrca
+        rrca
+        rrca
+        and     7
+        ld      b, a
+        ld      a, (lights_k)
+        add     a, b
+        add     a, 7Ah
+sc_pl:
         ld      (iy+V_PAL), a
         ld      a, (ix+O_FL)
         ld      (iy+V_RFL), a
@@ -1082,143 +1083,6 @@ sa_tab      DB  08h, 08h                ; 0 normal: centre, bottom
             DB  01h, 02h                ; 14
             DB  08h, 08h                ; 15
 
-; dbg_text: DBG_TXT lines for the D key: road position, width, objects seen; then the
-; nearest 5: type, z16, top left x y, world x y, scale, ROM flags (all hex)
-dbg_text:
-        ld      hl, DBG_TXT
-        ld      de, DBG_TXT+1
-        ld      bc, DBG_LINES*DBG_W-1
-        ld      (hl), ' '
-        ldir
-        ld      de, DBG_TXT
-        ld      hl, dt_hdr
-        call    dt_str
-        ld      hl, (road_pos+2)
-        call    hx16
-        inc     de
-        ld      hl, dt_wid
-        call    dt_str
-        ld      hl, (road_width+2)
-        call    hx16
-        inc     de
-        ld      hl, dt_n
-        call    dt_str
-        ld      a, (nvis)
-        call    hx8
-        ld      a, (nvis)               ; nearest = last in order[]
-        ld      c, a
-        ld      b, DBG_LINES-1
-        ld      de, DBG_TXT+DBG_W
-db_o:
-        ld      a, c
-        or      a
-        jp      z, db_end
-        dec     c
-        push    bc
-        push    de
-        ld      hl, order
-        ld      b, 0
-        add     hl, bc
-        ld      a, (hl)
-        ld      l, a
-        ld      h, 0
-        ld      bc, V_LEN
-        call    mul_hl_bc
-        ld      bc, vis
-        add     hl, bc
-        push    hl
-        pop     iy
-        pop     de
-        push    de
-        ld      a, 'T'
-        ld      (de), a
-        inc     de
-        ld      a, (iy+V_TYPE)
-        call    hx8
-        ld      a, 'Z'
-        call    db_sp
-        ld      l, (iy+V_Z)
-        ld      h, (iy+V_Z+1)
-        call    hx16
-        ld      a, 'X'
-        call    db_sp
-        ld      l, (iy+V_X)
-        ld      h, (iy+V_X+1)
-        call    hx16
-        ld      a, 'Y'
-        call    db_sp
-        ld      l, (iy+V_Y)
-        ld      h, (iy+V_Y+1)
-        call    hx16
-        ld      a, 'W'
-        call    db_sp
-        ld      l, (iy+V_XW)
-        ld      h, (iy+V_XW+1)
-        call    hx16
-        ld      a, 'H'
-        call    db_sp
-        ld      l, (iy+V_YW)
-        ld      h, (iy+V_YW+1)
-        call    hx16
-        ld      a, 'S'
-        call    db_sp
-        ld      a, (iy+V_S)
-        call    hx4
-        ld      a, 'F'
-        call    db_sp
-        ld      a, (iy+V_RFL)
-        call    hx8
-        pop     de
-        ld      hl, DBG_W
-        add     hl, de
-        ex      de, hl
-        pop     bc
-        dec     b
-        jp      nz, db_o
-db_end:
-        ld      hl, DBG_TXT+DBG_W-1     ; each line ends with 0
-        ld      de, DBG_W
-        ld      b, DBG_LINES
-db_z:
-        ld      (hl), 0
-        add     hl, de
-        djnz    db_z
-        ret
-db_sp:
-        inc     de
-        ld      (de), a
-        inc     de
-        ret
-dt_str:
-        ld      a, (hl)
-        or      a
-        ret     z
-        ld      (de), a
-        inc     de
-        inc     hl
-        jr      dt_str
-hx16:
-        ld      a, h
-        call    hx8
-        ld      a, l
-hx8:
-        push    af
-        rrca
-        rrca
-        rrca
-        rrca
-        call    hx4
-        pop     af
-hx4:
-        and     0Fh
-        add     a, '0'
-        cp      '9'+1
-        jr      c, hx_s
-        add     a, 7
-hx_s:
-        ld      (de), a
-        inc     de
-        ret
 mul_hl_bc:                              ; HL = L * C (small)
         ld      a, l
         ld      hl, 0
@@ -1232,7 +1096,6 @@ mh_l:
 dt_hdr      DB  "POS ", 0
 dt_wid      DB  "WID ", 0
 dt_n        DB  "OBJ ", 0
-dbg_old     DB  0
 
 ; sv_fix: frame 1's scale from the arcade's own size: the zoom table draws the biggest
 ; frame (SIZE1) at zoom / 128 (zoom = z16 >> 1, or >> 2), and not every type's frames halve

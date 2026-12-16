@@ -144,6 +144,10 @@ bon_st          DB 0                    ; goal bonus: 0 off, 1 braking, 2 pause,
 bon_txt         DB 0
 wheel_st        DB 0                    ; 0 on the road, 1 left wheels off, 2 right, 3 both
 trf_snd         DB 0                    ; a traffic sound command for the Pi (0: none)
+start_st        DB 0                    ; the start's countdown: 1-3 (GS_START1-3), 0 racing
+start_cnt       DB 0                    ; ticks to its next step (80 = signal 1 after 80 + 1)
+start_snd       DB 0                    ; 1: the start's first sounds still to send
+lights_k        DB 3                    ; the start lights' step (0-2 countdown, 3 go)
 car_slip        DB 0                    ; 1: sliding in a bend (smoke, squeal)                    ; its text rows shown (the copper)
 st_score        DS 4                    ; BCD, low byte first
 st_time         DB 0
@@ -688,6 +692,18 @@ hd_isr:
 ; start_stage: palette, track tables, reset road state
 start_stage:
         call    off_from_stage          ; pyramid position
+        ld      a, (stage)              ; stage 1 from its start: the countdown, the lights
+        or      a
+        ld      a, 3
+        jr      nz, ss_nc
+        ld      a, 1
+        ld      (start_st), a
+        ld      (start_snd), a
+        ld      a, 80
+        ld      (start_cnt), a
+        xor     a
+ss_nc:
+        ld      (lights_k), a
         xor     a
         ld      (split_state), a
         ld      (road_ctrl), a
@@ -1389,8 +1405,10 @@ rc_done:
         bit     1, a
         jr      nz, $+4
         set     7, c
-        ld      a, (bon_st)         ; the goal: no accelerator, the brake on
-        or      a
+        ld      a, (bon_st)         ; the goal, the start's countdown: no accelerator,
+        ld      b, a                ; the brake on
+        ld      a, (start_st)
+        or      b
         jr      z, rc_st
         res     0, c
         set     1, c
