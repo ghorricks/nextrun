@@ -987,8 +987,7 @@ td_zl:
         rr      e
         djnz    td_zl
 td_za:
-        add     hl, de                  ; zoom
-        add     hl, hl                  ; size (/ 256)
+        add     hl, de                  ; zoom = size / 256 (100h: the frame's full size)
         ; scale: x2 over 290 (the trucks' doubled zoom)
         ld      c, 0
         ld      de, 291
