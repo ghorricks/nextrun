@@ -93,6 +93,9 @@ tr_grid     DB  40h, 01h, 20h, 0F5h, 0, 0
 ; ---------------------------------------------------------------------------
 ; trf_tick: each game tick
 trf_tick:
+        ld      a, (start_st)           ; the start's countdown: everyone waits for green
+        or      a
+        ret     nz
         ld      a, (split_state)        ; (none at the split for now)
         or      a
         jr      z, tt_ns
