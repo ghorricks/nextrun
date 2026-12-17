@@ -969,8 +969,8 @@ td_z1:
         ld      e, l
         ld      b, 3
         ld      a, (tr_zc)
-        cp      6                       ; code 6 (the model drawn too big): as it is
-        jr      z, td_z6
+        cp      7                       ; codes above 6 (8: the wide car): as it is (the
+        jr      nc, td_z6               ; arcade's set_zoom_lookup leaves them)
         cp      2
         jr      c, td_zs
         dec     b
