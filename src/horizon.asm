@@ -207,6 +207,13 @@ ht_pos:
         ld      hl, 0200h
         add     hl, de
 ht_done:
+        ld      a, (split_state)        ; the fork before its route is chosen: the view's
+        dec     a                       ; target holds (states 1-3)
+        cp      3
+        jr      nc, ht_go
+        ld      hl, (hz_tgt)
+        jr      ht_st
+ht_go:
         ld      de, (hz_off)            ; (the offset a right fork left)
         add     hl, de
         ld      a, h

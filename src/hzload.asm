@@ -79,13 +79,6 @@ hn_b:
         call    hz_clear
         ; the pan over the fork's first bend (from its start to its end); its way by the
         ; fork: left (route_sel FFh) left to right, right to left on the right
-        ld      a, (route_sel)
-        ld      (hz_pdir), a
-        cpl                             ; the right fork: its first bend mirrored too,
-        and     1                       ; from where the view is now
-        ld      (hz_mir), a
-        ld      hl, (hz_traw)
-        ld      (hz_t0), hl
         ld      hl, 6Dh                 ; by the split's road position, 6Dh to A1h (as the
         ld      (pan_p0), hl            ; arcade's H_SCROLL_TABLE): done on the straight
         ld      a, 0A1h-6Dh             ; between the fork's two bends

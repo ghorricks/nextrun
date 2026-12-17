@@ -151,21 +151,26 @@ ts_w1:
         ld      a, 1
         ld      (tr_pcy), a
 ts_nw:
-        ld      a, (stage_off)      ; the stage's maximum: 4, 4, 5, 5, 6
-        rrca
-        rrca
-        rrca
-        and     7
-        cp      5
-        jr      c, ts_m
-        ld      a, 4
-ts_m:
-        srl     a
-        add     a, 4
-        ld      b, a
+        ld      b, 3                    ; at most 3 on the road
         call    tr_active
         cp      b
         ret     nc
+        ld      ix, trf_tab             ; spread out: none still near the horizon
+        ld      b, NTRF
+ts_hz:
+        ld      a, (ix+T_EN)
+        or      a
+        jr      z, ts_hn
+        ld      a, (ix+T_Z16+1)
+        or      a
+        jr      nz, ts_hn
+        ld      a, (ix+T_Z16)
+        cp      0A0h
+        ret     c
+ts_hn:
+        ld      de, T_LEN
+        add     ix, de
+        djnz    ts_hz
         ld      a, (tr_spc)             ; bit 5 changed: every 32 ticks
         ld      b, a
         dec     a
