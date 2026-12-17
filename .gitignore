@@ -12,3 +12,7 @@ src/engine_syms.inc
 *.spr
 src/hud_syms.inc
 src/fe_syms.inc
+tools/genesis/out/
+OUTRUN.MD
+*USA*Europe*.md
+*.gen
