@@ -10,3 +10,4 @@ pi/nrsound
 src/engine_syms.inc
 *.SPR
 *.spr
+tools/genesis/out/
