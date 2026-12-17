@@ -170,6 +170,11 @@ opt_ctl         DB 0                    ; CONTROLS: 0 Kempston, 1 Sinclair 1, 2 
 opt_snd         DB 3                    ; SOUND: bit 0 BGM on, bit 1 SE on
 opt_keys        DS 6                    ; DEFINE KEYS: up, down, left, right, fire (gear), accelerate... (row << 3 | bit)
 logo_ok         DB 0                    ; NEXTRUN.SPR had the title logo
+opt_gfx         DB 0                    ; GRAPHICS: 0 arcade, 1 Mega Drive (traffic, Ferrari)
+md_ok           DB 0                    ; OUTRUN.MD converted at start-up
+car_md          DB 0                    ; the Mega Drive Ferrari is in (no passengers: they're in it)
+trf_ipg         DB 0                    ; the traffic's index page (49, or the Mega Drive's)
+trf_gb          DW 0                    ; its first pattern in scnpage's numbering
 ay_init         DW 0
 ay_int          DW 0
 ay_regs         DS 2                    ; each tune's register value (its number)                    ; column taken in each pyramid row (FFh = not yet)
@@ -290,6 +295,10 @@ no_dma:
         ld      (hz_user), a
         ld      a, 2                    ; LEVEL normal, BGM and SE on
         ld      (traf_max), a
+        ld      a, 49                   ; the arcade's traffic
+        ld      (trf_ipg), a
+        ld      hl, ARC_TGB
+        ld      (trf_gb), hl
         ld      a, 3
         ld      (opt_snd), a
         call    clear_layer2
@@ -599,7 +608,8 @@ pat_upload:
         rlca
         rlca
         and     3
-        add     a, CAR_PAGE0
+pu_pg:
+        add     a, CAR_PAGE0            ; (the Mega Drive Ferrari's page instead: md_apply)
         NREGA   56h
         inc     a
         NREGA   57h

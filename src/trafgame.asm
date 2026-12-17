@@ -769,7 +769,8 @@ trf_draw:
         ld      a, 57h
         call    nr_rd
         ld      (tr_s7), a
-        NREG    50h, TRF_IDX_PG         ; the traffic index (props at 1A00h)
+        ld      a, (trf_ipg)            ; the traffic index (props at 1A00h)
+        NREGA   50h
         xor     a
         ld      (tr_nv), a
         ld      hl, (1FFEh)             ; converted? ("TR")
@@ -1062,7 +1063,7 @@ td_sg:
         ld      c, (hl)                 ; width
         inc     hl
         ld      b, (hl)                 ; rows
-        ld      hl, TRF_GBASE
+        ld      hl, (trf_gb)
         add     hl, de
         ld      (tr_first), hl
         ; on screen: width, height scaled

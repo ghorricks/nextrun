@@ -36,3 +36,8 @@ LOGO_N      EQU 192
 LOGO_NF     EQU 9
 FE_PAGE     EQU 220                     ; the front end's code page (.nex bank 110), slot 6 via fe_call
 FE_ENTRY    EQU 0C000h                  ; +0 title (returns when a game starts)
+MD_IDX_PG   EQU 68                      ; the Mega Drive traffic index (pages 69-72 its patterns, at 1C00h the palettes)
+MD_TPG      EQU 69
+MD_FPG      EQU 222                     ; the Mega Drive Ferrari's 6 poses (222-223)
+ARC_TGB     EQU (50-140)*64               ; the arcade traffic's first pattern in scnpage's numbering
+MD_TGB      EQU (MD_TPG-140)*64

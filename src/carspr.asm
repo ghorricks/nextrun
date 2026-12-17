@@ -152,12 +152,16 @@ ps_pf:
         and     1
         add     a, a                    ; frames 0/2 male, 1/3 female
         ld      (ps_hf), a
+        ld      a, (car_md)             ; the Mega Drive car has them in its picture
+        or      a
+        jr      nz, ps_np
         ld      ix, CARINFO+080h        ; passenger 1 offsets
         ld      c, 0
         call    ps_passenger
         ld      ix, CARINFO+080h+96     ; passenger 2 offsets
         ld      c, 1
         call    ps_passenger
+ps_np:
         ; hide the rest
         ld      bc, 57h
         ld      a, (ps_n)

@@ -543,6 +543,9 @@ cl_s:
         ld      de, opt_keys
         ld      bc, 6
         ldir
+        ld      a, (hl)
+        and     1
+        ld      (opt_gfx), a
         ld      hl, NETBUF+64           ; keep the rest (high scores later)
         ld      de, cf_keep
         ld      bc, 448
@@ -586,11 +589,14 @@ cfg_save:
         ld      hl, opt_keys
         ld      bc, 6
         ldir
+        ld      a, (opt_gfx)
+        ld      (de), a
+        inc     de
         ld      h, d
         ld      l, e
         inc     de
         ld      (hl), 0
-        ld      bc, 64-21
+        ld      bc, 64-22
         ldir
         ld      hl, cf_keep
         ld      de, NETBUF+64

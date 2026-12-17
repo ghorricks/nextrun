@@ -1726,6 +1726,24 @@ pg_set:
 pal_load:
         ld      a, 0FFh                 ; slot 7 was used for other things: map afresh
         ld      (ro_pg), a
+        ld      a, c                    ; 88h + 2k (+1): Mega Drive traffic palette k (88h-93h:
+        sub     88h                     ; numbers no arcade scenery or traffic uses)
+        cp      12
+        jr      nc, pl_arc
+        push    bc
+        NREG    57h, MD_IDX_PG
+        rra
+        and     7
+        rrca
+        rrca
+        rrca                            ; k * 32
+        ld      l, a
+        ld      h, 0FCh                 ; (1C00h)
+        ld      de, pl_buf
+        ld      bc, 32
+        ldir
+        jr      pl_out
+pl_arc:
         push    bc
         ld      l, c
         ld      h, 0
@@ -1755,6 +1773,7 @@ pl_l:
         ld      (pl_buf+20), a          ; is under it): sprites can't, so a dark grey
         ld      a, 1
         ld      (pl_buf+21), a
+pl_out:
         pop     bc
         NREG    43h, 20h                ; sprites, first palette
         ld      a, b

@@ -164,7 +164,7 @@ if syms["HUD_PAGE"] != syms["SCN_PAGE"] + 1 or syms["SCN_PAGE"] % 2:
     sys.exit("HUD_PAGE must be the scenery bank's second half")
 # the front end's page (src/fepage.asm): the same way, page FE_PAGE (.nex bank FE_PAGE / 2)
 own = set()
-for f in ("fepage.asm", "scn_shared.inc", "macros.inc"):
+for f in ("fepage.asm", "mdcv.asm", "scn_shared.inc", "macros.inc"):
     for line in open(os.path.join(SRC, f)):
         m = re.match(r"([A-Za-z_][A-Za-z0-9_]*)\s*(:|\s+EQU\b|\s+DB\b|\s+DW\b|\s+DS\b|\s+MACRO\b)", line)
         if m:

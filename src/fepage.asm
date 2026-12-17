@@ -20,8 +20,8 @@ LG_Y0       EQU 26
 LG_YN       EQU 102
 C_NORM      EQU 16                      ; text colours: normal, highlight
 C_HI        EQU 23
-OPT_N       EQU 8                       ; options: LEVEL .. EXIT
-OPT_Y0      EQU 56
+OPT_N       EQU 9                       ; options: LEVEL .. GRAPHICS, EXIT
+OPT_Y0      EQU 50
 OPT_DY      EQU 16
 OPT_LX      EQU 40
 OPT_VX      EQU 128
@@ -50,6 +50,7 @@ fe_title:
         ld      (dt_bg), a
         ld      a, (frames)
         ld      (fe_lastf), a
+        call    md_conv                 ; the player's Mega Drive ROM, if there is one
         call    fe_pal
         ld      a, (fe_r12)             ; draw into the buffer not shown
         cp      L2_BANK_A
@@ -89,6 +90,7 @@ ft_ud:
         jr      ft_loop
 ft_go:
         call    fe_music
+        call    md_apply                ; GRAPHICS: the traffic and Ferrari to use
         ; back to the race: the game's screen, palette, copper and sprites
         NREG    43h, 10h
         call    clear_layer2
@@ -249,7 +251,14 @@ fc_1:
         ld      hl, opt_ctl
         ld      c, 6
         dec     a
+        jr      z, fc_wrap
+        dec     a
         ret     nz
+        ld      a, (md_ok)              ; GRAPHICS: Mega Drive only with OUTRUN.MD
+        or      a
+        ret     z
+        ld      hl, opt_gfx
+        ld      c, 2
 fc_wrap:                                ; (HL) + / - 1 within 0..C-1
         ld      a, b
         cp      3
@@ -387,7 +396,7 @@ fv_1:
         jr      nz, fv_2
         ld      a, (fe_voice)
         ld      hl, voice_txt
-        jr      fv_tab
+        jp      fv_tab
 fv_2:
         dec     a
         jr      nz, fv_3
@@ -452,8 +461,18 @@ fv_5:
         ld      hl, meter_txt
         jr      fv_tab
 fv_6:
+        dec     a
+        jr      nz, fv_7
         ld      a, (opt_ctl)
         ld      hl, ctl_txt
+        jr      fv_tab
+fv_7:
+        ld      a, (md_ok)
+        or      a
+        ld      hl, s_nomd
+        ret     z
+        ld      a, (opt_gfx)
+        ld      hl, gfx_txt
 fv_tab:                                 ; HL = the A-th of the 0-terminated texts at HL
         or      a
         ret     z
@@ -1159,6 +1178,8 @@ fp_e:
         pop     de
         jr      fs_draw
 
+        INCLUDE "mdcv.asm"
+
 ; ---------------------------------------------------------------------------
 ; texts and tables
 s_nrun      DB  "NEXT-RUN", 0
@@ -1173,7 +1194,7 @@ s_mhint     DB  "LEFT/RIGHT TO TUNE  FIRE TO START", 0
 s_pad       DB  "A ACCEL  B BRAKE  C GEAR", 0
 s_nopad     DB  "                        ", 0
 s_sound     DB  " BGM/ON   SE/ON ", 0
-opt_labels  DW  s_o0, s_o1, s_o2, s_o3, s_o4, s_o5, s_o6
+opt_labels  DW  s_o0, s_o1, s_o2, s_o3, s_o4, s_o5, s_o6, s_o7
 s_o0        DB  "LEVEL", 0
 s_o1        DB  "VOICE", 0
 s_o2        DB  "BGM", 0
@@ -1181,6 +1202,9 @@ s_o3        DB  "SE", 0
 s_o4        DB  "SOUND", 0
 s_o5        DB  "METER", 0
 s_o6        DB  "CONTROLS", 0
+s_o7        DB  "GRAPHICS", 0
+gfx_txt     DB  "ARCADE", 0, "MEGA DRIVE", 0
+s_nomd      DB  "ARCADE (NO OUTRUN.MD)", 0
 lvl_txt     DB  "EASY", 0, "NORMAL", 0, "HARD", 0
 voice_txt   DB  "GET READY", 0, "CHECKPOINT", 0, "CONGRATULATIONS", 0
 bgm_txt     DB  "MAGICAL SOUND SHOWER", 0, "PASSING BREEZE", 0, "SPLASH WAVE", 0
