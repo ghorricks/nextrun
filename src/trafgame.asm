@@ -969,6 +969,8 @@ td_z1:
         ld      e, l
         ld      b, 3
         ld      a, (tr_zc)
+        cp      6                       ; code 6 (the model drawn too big): as it is
+        jr      z, td_z6
         cp      2
         jr      c, td_zs
         dec     b
@@ -982,6 +984,10 @@ td_zs:
         inc     b
         dec     b
         jr      z, td_za
+        jr      td_zl
+td_z6:
+        ld      de, 0
+        jr      td_za
 td_zl:
         srl     d
         rr      e
