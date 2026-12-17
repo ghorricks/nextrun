@@ -13,8 +13,8 @@ md_pages(md_rom, arcade_props) returns
           1FFEh, palettes (Next 9-bit, 2 bytes a colour) at 1C00h + kind * 32, the Ferrari's
           at 1C00h + 6 * 32
   tpat  - traffic patterns (4-bit 16x16, 128 bytes each), every distinct size of each car
-  fpat  - the Ferrari: 6 poses (2, 1, 0, 7, 6, 5: straight, then steering, flat and uphill)
-          of 15 patterns (80 x 48)
+  fpat  - the Ferrari: poses 0-9 (2 straight, 1 and 0 / 3 and 4 steering each way, + 5
+          uphill), 15 patterns each (80 x 48); the game never mirrors them
 """
 import struct
 import sys
@@ -23,7 +23,7 @@ DIR = 0x11020
 CARS = (0x5005, 0x5003, 0x5001, 0x5004, 0x5002, 0x5000)   # arcade kinds: lorry, pickup, Beetle, BMW, Corvette, Porsche
 CAR_PALS = tuple(0x5100 + (c & 0xF) for c in CARS)
 FERRARI, FERRARI_PAL = 0xFFE0, 0xFFEF
-POSES = (2, 1, 0, 7, 6, 5)
+POSES = tuple(range(10))                                   # 2 straight, 0-1 / 3-4 steering, + 5 uphill
 ZOOM_CODES = (4, 0, 0, 0, 0, 8)                            # the game's size codes, set so the Mega Drive
                                                            # cars come out about the arcade's size
 T_SIZES = (256, 203, 161, 128, 102, 81, 64, 51, 40, 32, 25, 20)

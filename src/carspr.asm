@@ -45,6 +45,30 @@ ps_nofl:
         xor     a
 ps_sfl:
         ld      (ps_flip), a
+        ld      a, (car_md)             ; Mega Drive: its own picture for each side (never
+        or      a                       ; mirrored: the people, badge and plate stay right)
+        jr      z, ps_arc
+        ld      a, (ps_flip)            ; pose 2 straight, 2 +/- level, uphill + 5 (3-4 the
+        or      a                       ; way the arcade's own frames lean, 0-1 the other)
+        ld      a, (ps_level)
+        jr      nz, ps_m1
+        neg
+ps_m1:
+        add     a, 2
+        ld      b, a
+        ld      a, (car_incl)           ; (the arcade's slope: 0 down, 1 flat, 2 up)
+        cp      2
+        ld      a, b
+        jr      c, ps_m2
+        add     a, 5
+ps_m2:
+        call    md_carpat               ; (its patterns into slots 0-15 when it changes)
+        xor     a
+        ld      (ps_flip), a
+        ld      bc, 303Bh
+        ld      a, CAR_SPR
+        out     (c), a
+ps_arc:
         ; car frame info: CARINFO + level * 8: first, tw, th, h, x_off (word), pass, w
         ld      a, (ps_level)       ; frame = level * 3 + slope
         ld      l, a

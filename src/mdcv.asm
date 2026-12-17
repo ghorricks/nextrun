@@ -929,41 +929,14 @@ md_apply:
         ld      (car_md), a
         ld      a, MD_FPG
         ld      (pu_pg+1), a
-        ; the car table: frame k = level * 3 + slope: pose (slope ? 3 : 0) + level,
-        ; 15 patterns each; on screen 80 x 48 from sprite slot level * 18
+        ; the car table: every frame 80 x 48 from sprite slot 0 (put_sprites uploads the
+        ; pose it wants there through md_carpat)
+        ld      a, 0FFh
+        ld      (md_curp), a
         ld      ix, CARINFO
-        ld      hl, car_src
         ld      b, 0
 ma_k:
-        ld      a, b                    ; level, slope
-        ld      c, 0
-ma_d:
-        cp      3
-        jr      c, ma_l
-        sub     3
-        inc     c
-        jr      ma_d
-ma_l:
-        or      a                       ; A = slope, C = level
-        ld      a, c
-        jr      z, ma_p
-        add     a, 3
-ma_p:
-        ld      e, a                    ; * 15
-        add     a, a
-        add     a, a
-        add     a, a
-        add     a, a
-        sub     e
-        ld      (hl), a
-        inc     hl
-        ld      a, c                    ; slot level * 18
-        add     a, a
-        add     a, a
-        add     a, a
-        add     a, c
-        add     a, a
-        ld      (ix+0), a
+        ld      (ix+0), 0
         ld      (ix+1), 5
         ld      (ix+2), 3
         ld      (ix+3), 48
@@ -992,9 +965,7 @@ ma_pb:
         djnz    ma_pb
         dec     c
         jr      nz, ma_pl
-        ld      a, (car_incl)
-        ld      hl, car_upload
-        jp      fe_b0
+        ret
 ma_arc:
         ld      a, 49
         ld      (trf_ipg), a
@@ -1012,7 +983,7 @@ md_cars     DW  5005h, 5003h, 5001h, 5004h, 5002h, 5000h
 md_cpal     DW  5105h, 5103h, 5101h, 5104h, 5102h, 5100h
 md_zc       DB  4, 0, 0, 0, 0, 8        ; zoom codes: lorry +1/2, cars +1/8, Porsche as is
 md_tsz      DB  0, 203, 161, 128, 102, 81, 64, 51, 40, 32, 25, 20
-md_poses    DB  2, 1, 0, 7, 6, 5, 0FFh
+md_poses    DB  0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0FFh
 md_fh       DB  0
 md_kind     DB  0
 md_size     DW  0

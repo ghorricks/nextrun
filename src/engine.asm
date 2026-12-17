@@ -571,6 +571,9 @@ lc_p0   DB      0
 ; car_upload: the 3 steering frames for slope A (0-2) into sprite slots 0, 18, 36
 car_upload:
         ld      (car_incl_up), a
+        ld      a, (car_md)             ; (the Mega Drive car: md_carpat, pose by pose)
+        or      a
+        ret     nz
         ld      hl, spr_busy            ; the ISR uses port 303Bh too: it leaves the
         inc     (hl)                    ; sprites alone meanwhile (interrupts stay on)
         ld      c, 0
@@ -600,6 +603,38 @@ cu_lv:
         ret
 car_incl_up DB  0
 spr_busy    DB  0
+
+; md_carpat: (interrupt, from put_sprites) the Mega Drive Ferrari's pose A (0-9, 15
+; patterns each in pages MD_FPG..) into sprite pattern slots 0-15, when it changes
+md_carpat:
+        ld      hl, md_curp
+        cp      (hl)
+        ret     z
+        ld      (hl), a
+        ld      e, a
+        add     a, a
+        add     a, a
+        add     a, a
+        add     a, a
+        sub     e                       ; * 15
+        push    af
+        ld      a, 56h
+        call    nr_rd
+        ld      (mcp_s6), a
+        ld      a, 57h
+        call    nr_rd
+        ld      (mcp_s7), a
+        pop     af
+        ld      bc, 1000h               ; 16 patterns (an even count) to slot 0
+        call    pat_upload
+        ld      a, (mcp_s6)
+        NREGA   56h
+        ld      a, (mcp_s7)
+        NREGA   57h
+        ret
+md_curp     DB  0FFh
+mcp_s6      DB  0
+mcp_s7      DB  0
 
 ; pat_upload: B patterns from NEXTRUN.DAT pattern A (pages 91-93) to sprite slot C (even)
 pat_upload:
