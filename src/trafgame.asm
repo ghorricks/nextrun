@@ -154,7 +154,8 @@ ts_w1:
         ld      a, 1
         ld      (tr_pcy), a
 ts_nw:
-        ld      b, 3                    ; at most 3 on the road
+        ld      a, (traf_max)           ; at most 1 / 2 / 3 on the road (LEVEL)
+        ld      b, a
         call    tr_active
         cp      b
         ret     nc

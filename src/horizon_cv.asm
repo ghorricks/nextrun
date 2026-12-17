@@ -1300,10 +1300,27 @@ sb_clr:
         pop     bc
         inc     a
         djnz    sb_clr
+        ld      a, LOGO_PG              ; and the logo's pages
+        ld      b, 3
+sb_lc:
+        push    bc
+        push    af
+        NREGA   57h
+        ld      hl, 0E000h
+        ld      de, 0E001h
+        ld      bc, 1FFFh
+        ld      (hl), 0
+        ldir
+        pop     af
+        pop     bc
+        inc     a
+        djnz    sb_lc
         call    sp_used
         call    smk_list
         ld      hl, 0
         ld      (sp_pat), hl
+        ld      hl, LOGO_PAT0
+        ld      (sp_lpat), hl
         ld      ix, fn_zip
         call    f_open_r
         ret     c
@@ -1343,6 +1360,13 @@ sb_half:
         ld      (sp_npg), a
         ld      a, (dfh)
         ld      (sp_dfh), a
+        ld      hl, (sp_lpat)           ; the logo's pages: (n - LOGO_PAT0 + 63) / 64
+        ld      de, 63-LOGO_PAT0
+        add     hl, de
+        add     hl, hl
+        add     hl, hl
+        ld      a, h
+        ld      (sp_hdr+8), a
         ld      ix, fn_spr
         ld      b, 0Eh                  ; write, create or truncate
         ld      a, '*'
@@ -1391,6 +1415,22 @@ sb_tw:
         inc     a
         djnz    sb_tw
 sb_wt:
+        ld      a, (sp_hdr+8)           ; the title logo's pages
+        or      a
+        jr      z, sb_wl
+        ld      b, a
+        ld      a, LOGO_PG
+sb_lw:
+        push    bc
+        push    af
+        call    out_write_p
+        pop     bc
+        ld      a, b
+        pop     bc
+        jr      c, sb_wfail
+        inc     a
+        djnz    sb_lw
+sb_wl:
         call    map_std
         ld      a, (dfh)
         call    f_close
@@ -1686,7 +1726,7 @@ sm_u:
         ld      b, a
         ld      a, (smk_u)
         cp      b
-        ret     nc
+        jp      nc, lg_frames
         ld      l, a
         ld      h, 0
         ld      e, l
@@ -1725,6 +1765,70 @@ sm_n:
         ld      hl, smk_u
         inc     (hl)
         jr      sm_u
+
+; lg_frames: the title logo's pictures of this half (type 0D0h + u, frame 1), numbered
+; from LOGO_PAT0 (pages 216+) with no size limit but their 3 pages
+lg_frames:
+        ld      hl, (sp_pat)
+        ld      (sp_pat0), hl
+        ld      hl, (sp_lpat)
+        ld      (sp_pat), hl
+        ld      a, 1
+        ld      (sp_logo), a
+        xor     a
+        ld      (lg_u), a
+lg_ul:
+        ld      a, (lg_u)
+        cp      LOGO_NF
+        jr      nc, lg_done
+        add     a, a
+        ld      l, a
+        ld      h, 0
+        ld      de, lg_tab
+        add     hl, de
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        ld      a, 1                    ; all at 1xxxxh
+        ld      (sp_F), de
+        ld      (sp_F+2), a
+        ld      (sp_ft), de
+        ld      (sp_ft+2), a
+        ex      de, hl
+        ld      de, 7
+        add     hl, de
+        adc     a, 0
+        call    c8                      ; bank
+        ld      (sp_bank), a
+        rrca
+        and     1
+        ld      hl, sp_half
+        cp      (hl)
+        jr      nz, lg_n
+        ld      a, (lg_u)
+        add     a, 0D0h
+        ld      (sp_t), a
+        ld      a, 1
+        ld      (sp_k), a
+        call    sp_decode
+lg_n:
+        ld      hl, lg_u
+        inc     (hl)
+        jr      lg_ul
+lg_done:
+        ld      hl, (sp_pat)
+        ld      (sp_lpat), hl
+        ld      hl, (sp_pat0)
+        ld      (sp_pat), hl
+        xor     a
+        ld      (sp_logo), a
+        ret
+; bg, car, bird 1, bird 2, base, text, palm 1-3 (CPU 0 1xxxxh)
+lg_tab      DW  1162h, 128Eh, 12C0h, 12F2h, 125Ch, 1194h, 11C6h, 11F8h, 122Ah
+lg_u        DB  0
+sp_logo     DB  0
+sp_pat0     DW  0
+sp_lpat     DW  LOGO_PAT0
 
 ; smk_list: the smoke kinds' animations (as sprites.smoke_frames): their frames, once
 ; each, in smk_tab; kind i's 8 frames at index (0E0h + i) * 32 + f * 4: u | flags << 6,
@@ -1978,6 +2082,17 @@ pd_tt:
         add     hl, de
         djnz    pd_tt
         ld      (sp_tn), hl
+        ld      a, (sp_logo)            ; the logo: anything that fits its pages
+        or      a
+        jr      z, pd_room
+        ld      de, (sp_pat)
+        add     hl, de
+        ld      de, LOGO_PAT0+LOGO_N+1
+        or      a
+        sbc     hl, de
+        ret     nc
+        jr      pd_ok
+pd_room:
         ld      a, h                    ; more than 32 tiles: left out (the game can't show
         or      a                       ; it: its pattern half is 32)
         ret     nz
@@ -1990,6 +2105,7 @@ pd_tt:
         or      a
         sbc     hl, de
         ret     nc                      ; no room: left out
+pd_ok:
         ld      a, (sp_k)               ; frame 1 also keeps the biggest frame's rows (SIZE1:
         dec     a                       ; the game sizes types whose frames do not halve by it)
         jr      z, sd_h0y
@@ -2407,6 +2523,6 @@ sp_j        DB  0
 sp_L        DS  3
 sp_lb       DB  0
 sp_map      DS  32
-sp_hdr      DB  "NRSPR", 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+sp_hdr      DB  "NRSPR", 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 fn_spr      DB  "NEXTRUN.SPR", 0
 s_sprg      DB  "SCENERY GRAPHICS", 0

@@ -11,3 +11,4 @@ src/engine_syms.inc
 *.SPR
 *.spr
 src/hud_syms.inc
+src/fe_syms.inc

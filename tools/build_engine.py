@@ -162,6 +162,26 @@ if len(hudp) > 0x2000:
     sys.exit(f"HUD page {len(hudp)} bytes (8K)")
 if syms["HUD_PAGE"] != syms["SCN_PAGE"] + 1 or syms["SCN_PAGE"] % 2:
     sys.exit("HUD_PAGE must be the scenery bank's second half")
+# the front end's page (src/fepage.asm): the same way, page FE_PAGE (.nex bank FE_PAGE / 2)
+own = set()
+for f in ("fepage.asm", "scn_shared.inc", "macros.inc"):
+    for line in open(os.path.join(SRC, f)):
+        m = re.match(r"([A-Za-z_][A-Za-z0-9_]*)\s*(:|\s+EQU\b|\s+DB\b|\s+DW\b|\s+DS\b|\s+MACRO\b)", line)
+        if m:
+            own.add(m.group(1))
+with open(os.path.join(SRC, "fe_syms.inc"), "w") as f:
+    for name, v in syms.items():
+        if name not in own:
+            f.write(f"{name} EQU {v:05X}h\n")
+fe_bin, fe_sym = os.path.join(BUILD, "fepage.bin"), os.path.join(BUILD, "fepage.sym")
+r = subprocess.run(["pasmo", "--bin", "fepage.asm", fe_bin, fe_sym], cwd=SRC, capture_output=True, text=True)
+if r.returncode:
+    sys.exit("fepage: " + r.stdout + r.stderr)
+fep = open(fe_bin, "rb").read()
+if len(fep) > 0x2000:
+    sys.exit(f"front end page {len(fep)} bytes (8K)")
+if syms["FE_PAGE"] % 2:
+    sys.exit("FE_PAGE must start a 16K bank")
 # the horizon builder travels in bank 0 at HZCV_STORE; hz_pass copies it to 6000h
 hz = data[syms["hzcv_lo"] - base:syms["hzcv_hi"] - base]
 if len(hz) > 0x4000:
@@ -175,6 +195,7 @@ import struct, zlib  # noqa: E402
 banks = {2: engine[:0x4000], 0: engine[0x4000:0x8000]}
 banks[syms["HZCV_PG"] // 2] = hz.ljust(0x4000, b"\0")
 banks[syms["SCN_PAGE"] // 2] = scn.ljust(0x2000, b"\0") + hudp.ljust(0x2000, b"\0")           # the scenery page   # the converter's horizon/scenery builder
+banks[syms["FE_PAGE"] // 2] = fep.ljust(0x4000, b"\0")  # the front end
 for k in range(NRS_BANKS):                       # the Pi's sound program (gzipped)
     banks[NRS_BANK0 + k] = nrs_gz[k * 0x4000:(k + 1) * 0x4000].ljust(0x4000, b"\0")
 hdr = bytearray(512)

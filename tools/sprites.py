@@ -137,7 +137,7 @@ def car_pages(rom_path, rom0):
 
 
 # --- roadside scenery: NEXTRUN.SPR -------------------------------------------------
-SPR_FMT = 3
+SPR_FMT = 4
 SPR_OUT_PAGES = 35                  # pattern pages the converter has room for (64 patterns each)
 R_SEGTAB, R_MASTER, R_TYPES = 0xE528, 0x1A43C, 0x11ED2
 
@@ -293,6 +293,11 @@ def smoke_frames(rom0, idx):
     return frames
 
 
+LOGO_FRAMES = (0x11162, 0x1128E, 0x112C0, 0x112F2, 0x1125C, 0x11194, 0x111C6, 0x111F8, 0x1122A)
+LOGO_PAT0 = (216 - 104) * 64                       # pages 216-218 (the converter's SP_OUT + 112)
+LOGO_N = 3 * 64
+
+
 def spr_file(rom_path, rom0):
     """NEXTRUN.SPR: 16-byte header, an index page, then 4-bit patterns. Index: type t,
     frame k (1-4: the four smaller sizes) at t * 32 + (k - 1) * 8: first pattern (LE word),
@@ -302,6 +307,7 @@ def spr_file(rom_path, rom0):
     words = load_sprite_rom(rom_path)
     idx = bytearray(0x2000)
     pats = []
+    lpats = []
     types = scenery_types(rom0)
     smoke = smoke_frames(rom0, idx)
     for half in (0, 1):
@@ -329,12 +335,24 @@ def spr_file(rom_path, rom0):
                 continue
             struct.pack_into("<HBBBBB", idx, (0xF0 + u) * 32, len(pats), tw, th, w, h + 1, (rom0.r8(fa + 3) + 1) & 0xFF)
             pats += p
+        for u, fa in enumerate(LOGO_FRAMES):          # the title logo (type 0D0h + u, frame 1)
+            if (rom0.r8(fa + 7) >> 1) & 1 != half:
+                continue
+            w, h, rows = decode_frame(rom0, words, fa)
+            tw, th, p = to_patterns(w, h, rows)
+            if len(lpats) + len(p) > LOGO_N:
+                continue
+            struct.pack_into("<HBBBBB", idx, (0xD0 + u) * 32, LOGO_PAT0 + len(lpats), tw, th, w, h + 1, (rom0.r8(fa + 3) + 1) & 0xFF)
+            lpats += p
     npg = (len(pats) + 63) // 64
+    lpg = (len(lpats) + 63) // 64
     tidx, tpats = traffic_section(rom0, words)
     tpg = (len(tpats) + 63) // 64
     hdr = bytearray(16)
     hdr[0:5] = b"NRSPR"
     hdr[5], hdr[6], hdr[7] = SPR_FMT, npg, tpg
+    hdr[8] = lpg
     body = b"".join(pats).ljust(npg * 0x2000, b"\0")
     tbody = b"".join(tpats).ljust(tpg * 0x2000, b"\0")
-    return bytes(hdr) + bytes(idx) + body + bytes(tidx) + tbody
+    lbody = b"".join(lpats).ljust(lpg * 0x2000, b"\0")
+    return bytes(hdr) + bytes(idx) + body + bytes(tidx) + tbody + lbody

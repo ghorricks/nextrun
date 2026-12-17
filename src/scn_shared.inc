@@ -27,3 +27,12 @@ TOPBAND     EQU 48                      ; layer 2 palette entry of the top band 
 KNUM        EQU 192                     ; copper road: road and roadside x scaled by KNUM/256
 HUD_PAGE    EQU 213                     ; the HUD's code page (.nex bank 106, after the scenery's), slot 6 via hd_call
 HUD_ENTRY   EQU 0C000h                  ; its jump table: +0 init, +3 update, +6 all again, +9 bonus tick
+
+; the title logo (NEXTRUN.SPR's last pages): its 9 pictures at index (0D0h + u) * 32, their
+; patterns numbered from LOGO_PAT0 (the converter's SP_OUT + 112 = page 216, as in the game)
+LOGO_PG     EQU 216                     ; pages 216-218
+LOGO_PAT0   EQU (216-104)*64
+LOGO_N      EQU 192
+LOGO_NF     EQU 9
+FE_PAGE     EQU 220                     ; the front end's code page (.nex bank 110), slot 6 via fe_call
+FE_ENTRY    EQU 0C000h                  ; +0 title (returns when a game starts)

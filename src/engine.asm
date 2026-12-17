@@ -164,6 +164,12 @@ ay_n            DB 0                    ; its tunes (up to 2)
 ay_on           DB 0                    ; a tune is playing
 ay_req          DB 0                    ; tune to start (1..), FFh: stop
 ay_sel          DB 0                    ; menu: 0 off, 1.. tune (NEXTRUN.CFG)
+traf_max        DB 2                    ; LEVEL: traffic at a time, 1 easy, 2 normal, 3 hard
+opt_mph         DB 0                    ; METER: 0 KM/H (the arcade), 1 MPH
+opt_ctl         DB 0                    ; CONTROLS: 0 Kempston, 1 Sinclair 1, 2 Sinclair 2, 3 cursor, 4 keys, 5 6-button pad
+opt_snd         DB 3                    ; SOUND: bit 0 BGM on, bit 1 SE on
+opt_keys        DS 6                    ; DEFINE KEYS: up, down, left, right, fire (gear), accelerate... (row << 3 | bit)
+logo_ok         DB 0                    ; NEXTRUN.SPR had the title logo
 ay_init         DW 0
 ay_int          DW 0
 ay_regs         DS 2                    ; each tune's register value (its number)                    ; column taken in each pyramid row (FFh = not yet)
@@ -282,6 +288,10 @@ no_dma:
         ld      a, 1                    ; menu defaults (NEXTRUN.CFG may change them)
         ld      (fps_on), a
         ld      (hz_user), a
+        ld      a, 2                    ; LEVEL normal, BGM and SE on
+        ld      (traf_max), a
+        ld      a, 3
+        ld      (opt_snd), a
         call    clear_layer2
         ld      hl, draw_build
         call    b0_call
@@ -320,6 +330,12 @@ no_dma:
         NREG    0C5h, 0                 ; hardware IM2 mode: one that arrives while
         NREG    0C6h, 0                 ; interrupts are off or a DMA runs waits
         NREG    0C0h, 1                 ; (it isn't lost), so the music keeps time
+        ld      a, 1                    ; (IM2 is ready: nr_rd may turn interrupts back on)
+        ld      (game_on), a
+        ei
+        ld      hl, FE_ENTRY            ; the title: options, music select, then the race
+        call    fe_call
+        di
         call    start_stage
         ld      hl, s_bldp              ; "BUILD yymmdd.xx" (the variables start zeroed)
         ld      de, bld_txt
@@ -948,6 +964,51 @@ sc_call:
         pop     af
         NREGA   56h
         ret
+
+; fe_call: call HL in the front end's page (slot 6)
+fe_call:
+        ld      a, 56h
+        call    nr_rd
+        push    af
+        NREG    56h, FE_PAGE
+        call    b0_jp
+        pop     af
+        NREGA   56h
+        ret
+; fe_b0: for the front end's page: call HL in page 0 (slot 6) with A; its A and flags back
+fe_b0:
+        push    af
+        ld      a, 56h
+        call    nr_rd
+        ld      (fe_s6), a
+        NREG    56h, 0
+        pop     af
+        call    b0_jp
+        push    af
+        ld      a, (fe_s6)
+        NREGA   56h
+        pop     af
+        ret
+; fe_txt: the text in fe_buf at x DE, row A of dt_base's screen (dt_bg, dt_cbase as set)
+fe_txt:
+        ld      (dt_row), a
+        ld      a, 57h
+        call    nr_rd
+        push    af
+        ld      a, 56h
+        call    nr_rd
+        push    af
+        NREG    56h, 0                  ; (the stand-in font is in page 0)
+        ld      hl, fe_buf
+        call    dt_char
+        pop     af
+        NREGA   56h
+        pop     af
+        NREGA   57h
+        NREG    50h, 0FFh
+        ret
+fe_s6       DB  0
+fe_buf      DS  32
 
 ; draw_text: HL = string (0-terminated, ASCII 32..95), DE = x, rows 4..10 of the back screen
 draw_text:

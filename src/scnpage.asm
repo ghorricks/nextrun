@@ -156,6 +156,23 @@ si_tp:
         jr      c, si_ok
         inc     c
         djnz    si_tp
+        ld      a, (sp_hdr+8)           ; the title logo (216-218)
+        dec     a
+        cp      3
+        jr      nc, si_ok
+        inc     a
+        ld      b, a
+        ld      c, LOGO_PG
+si_lp:
+        push    bc
+        ld      a, c
+        call    si_page
+        pop     bc
+        jr      c, si_ok
+        inc     c
+        djnz    si_lp
+        ld      a, 1
+        ld      (logo_ok), a
 si_ok:
         ld      a, 1
         ld      (spr_ok), a
@@ -2142,7 +2159,7 @@ sw_np       DB  0
 sw_tx       DB  0
 sw_ty       DB  0
 sp_hdr      DS  16
-s_nrspr     DB  "NRSPR", 3
+s_nrspr     DB  "NRSPR", 4
 fn_spr      DB  "NEXTRUN.SPR", 0
 order       DS  SCN_OBJ
 vis         DS  SCN_OBJ*V_LEN

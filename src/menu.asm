@@ -513,6 +513,36 @@ cl_l2:
         ld      a, (hl)
         and     3
         ld      (ay_sel), a
+        inc     hl                      ; the front end's options (10-20; 0: defaults)
+        ld      a, (hl)
+        dec     a
+        cp      3
+        jr      nc, cl_tm
+        inc     a
+        ld      (traf_max), a
+cl_tm:
+        inc     hl
+        ld      a, (hl)
+        and     1
+        ld      (opt_mph), a
+        inc     hl
+        ld      a, (hl)
+        cp      6
+        jr      nc, cl_c
+        ld      (opt_ctl), a
+cl_c:
+        inc     hl
+        ld      a, (hl)
+        or      a
+        jr      z, cl_s
+        dec     a
+        and     3
+        ld      (opt_snd), a
+cl_s:
+        inc     hl
+        ld      de, opt_keys
+        ld      bc, 6
+        ldir
         ld      hl, NETBUF+64           ; keep the rest (high scores later)
         ld      de, cf_keep
         ld      bc, 448
@@ -540,11 +570,27 @@ cfg_save:
         ld      a, (ay_sel)
         ld      (de), a
         inc     de
+        ld      a, (traf_max)
+        ld      (de), a
+        inc     de
+        ld      a, (opt_mph)
+        ld      (de), a
+        inc     de
+        ld      a, (opt_ctl)
+        ld      (de), a
+        inc     de
+        ld      a, (opt_snd)            ; + 1: 0 in older files means the default
+        inc     a
+        ld      (de), a
+        inc     de
+        ld      hl, opt_keys
+        ld      bc, 6
+        ldir
         ld      h, d
         ld      l, e
         inc     de
         ld      (hl), 0
-        ld      bc, 64-11
+        ld      bc, 64-21
         ldir
         ld      hl, cf_keep
         ld      de, NETBUF+64

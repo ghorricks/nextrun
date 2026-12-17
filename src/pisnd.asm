@@ -294,6 +294,9 @@ pt_add:
         srl     d
         rr      e
         add     hl, de                  ; * 1.5
+        ld      a, (opt_snd)            ; SOUND SE off: the engine silent too
+        and     2
+        jr      z, pt_send
         ld      a, 3Fh
 pt_send:
         push    af
@@ -493,6 +496,24 @@ wt_off      DB  0
 ; pi_cmd: sound command A
 pi_cmd:
         push    af
+        ld      a, (opt_snd)            ; SOUND SE off: only the music's commands
+        and     2
+        jr      nz, pc_go
+        pop     af
+        push    af
+        or      a
+        jr      z, pc_go                ; 00h: music off
+        cp      81h
+        jr      z, pc_go
+        cp      82h
+        jr      z, pc_go
+        cp      85h
+        jr      z, pc_go
+        cp      0A5h
+        jr      z, pc_go
+        pop     af
+        ret
+pc_go:
         ld      a, 1
         call    u_tx
         pop     af
