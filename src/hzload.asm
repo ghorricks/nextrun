@@ -22,7 +22,11 @@ hz_load0:
         call    hz_ld_area
         ret     c
         call    hz_rows
-        ld      a, 1
+        ld      hl, 0                   ; (no right fork's offset, no mirroring)
+        ld      (hz_off), hl
+        xor     a
+        ld      (hz_mir), a
+        inc     a
         ld      (hz_snap), a
         ld      (hz_on), a
         ret
@@ -77,6 +81,11 @@ hn_b:
         ; fork: left (route_sel FFh) left to right, right to left on the right
         ld      a, (route_sel)
         ld      (hz_pdir), a
+        cpl                             ; the right fork: its first bend mirrored too,
+        and     1                       ; from where the view is now
+        ld      (hz_mir), a
+        ld      hl, (hz_traw)
+        ld      (hz_t0), hl
         ld      hl, 6Dh                 ; by the split's road position, 6Dh to A1h (as the
         ld      (pan_p0), hl            ; arcade's H_SCROLL_TABLE): done on the straight
         ld      a, 0A1h-6Dh             ; between the fork's two bends
