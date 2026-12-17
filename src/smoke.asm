@@ -440,7 +440,12 @@ sk_z2:
         ld      a, e
         ld      (sk_np), a
         ; scale: x2 from zoom E0h
-        xor     a                       ; (zoom 100h is the frame's full size: never x2)
+        ld      a, (sk_zoom)
+        cp      0E0h
+        ld      a, 0
+        jr      c, sk_scl
+        inc     a
+sk_scl:
         ld      (sk_sc), a
         ; x: (xy >> 3 & 1Eh) * zoom >> 7, y: (xy & 0Fh) * zoom >> 7
         ld      a, (sk_xy)
@@ -510,13 +515,15 @@ smk_init:
         ld      (sm_pal), a
         ret
 
-; sk_mz: A = A * zoom >> 8
+; sk_mz: A = A * zoom >> 7
 sk_mz:
         ld      e, a
         ld      a, (sk_zoom)
         ld      d, a
         MULDE
         ld      a, d
+        sla     e
+        rla
         ret
 
 ; sk_palload: arcade sprite palette A (14ED8h + A * 32 in CPU 0's ROM) into palette 15
