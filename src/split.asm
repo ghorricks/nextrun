@@ -231,13 +231,8 @@ init_split3:
         ld      hl, stage_off
         inc     (hl)
 is3_go:
-        ld      a, (route_sel)          ; the horizon: its way for this fork; the right
-        ld      (hz_pdir), a            ; fork's bends mirror the view from here
-        cpl
-        and     1
-        ld      (hz_mir), a
-        ld      hl, (hz_traw)
-        ld      (hz_t0), hl
+        ld      a, (route_sel)          ; the horizon: its swap's way for this fork
+        ld      (hz_pdir), a
         ld      hl, split_trans         ; the next stage's colours and horizon come in
         call    b0_call
 is3_wide:

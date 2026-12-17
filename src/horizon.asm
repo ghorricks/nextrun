@@ -63,13 +63,15 @@ pan_end:
         ld      (hz_pan), a
         inc     a                       ; on at the bend's target view (no slide back)
         ld      (hz_snap), a
-        ld      hl, (hz_traw)           ; the right fork: mirrored about here (the snap
-        ld      (hz_t0), hl             ; to it, whatever order this tick runs in)
+        ld      hl, (hz_traw)           ; tracking again, from here (the snap to it, whatever
+        ld      (hz_t0), hl             ; order this tick runs in); the right fork mirrored
         ld      (hz_tgt), hl
         ld      a, (hz_pdir)
         cpl
         and     1
         ld      (hz_mir), a
+        ld      a, 1
+        ld      (hz_trk), a
         ld      hl, 0
         ld      (hz_hscr), hl
         ld      (hz_hscr+2), hl
@@ -207,27 +209,41 @@ ht_pos:
         ld      hl, 0200h
         add     hl, de
 ht_done:
-        ld      a, (split_state)        ; the fork before its route is chosen: the view's
-        dec     a                       ; target holds (states 1-3)
-        cp      3
-        jr      nc, ht_go
-        ld      hl, (hz_tgt)
-        jr      ht_st
-ht_go:
         ld      de, (hz_off)            ; (the offset a right fork left)
         add     hl, de
         ld      a, h
         and     7
         ld      h, a
         ld      (hz_traw), hl
-        ld      a, (hz_mir)             ; the right fork: its bends are the left's
-        or      a                       ; mirrored, so the view's turns too, about where
-        jr      z, ht_st                ; it was
         ld      a, (split_state)
         or      a
-        jr      nz, ht_m
-        ld      (hz_mir), a             ; the next stage: as its road, from where the
-        ex      de, hl                  ; view is (offset kept: no slide)
+        jr      z, ht_ns
+        ld      a, (hz_trk)             ; the fork, until its swap is done: the view holds
+        or      a                       ; (as the arcade)
+        jr      nz, ht_tk
+        ld      hl, (hz_tgt)
+        jr      ht_st
+ht_tk:
+        ld      a, (hz_mir)             ; then the right fork's bend is the left's mirrored,
+        or      a                       ; so the view's turn too, about where it was
+        jr      z, ht_st
+        ex      de, hl
+        ld      hl, (hz_t0)
+        add     hl, hl
+        or      a
+        sbc     hl, de                  ; 2 * T0 - target
+        ld      a, h
+        and     7
+        ld      h, a
+        jr      ht_st
+ht_ns:
+        ld      (hz_trk), a             ; no fork: tracking as the road
+        ld      a, (hz_mir)
+        or      a
+        jr      z, ht_st
+        xor     a                       ; the next stage after a right fork: from where the
+        ld      (hz_mir), a             ; view is (its offset kept: no slide)
+        ex      de, hl
         ld      hl, (hz_tgt)
         or      a
         sbc     hl, de
@@ -238,16 +254,6 @@ ht_go:
         ld      h, a
         ld      (hz_off), hl
         ld      hl, (hz_tgt)
-        jr      ht_st
-ht_m:
-        ex      de, hl
-        ld      hl, (hz_t0)
-        add     hl, hl
-        or      a
-        sbc     hl, de                  ; 2 * T0 - target
-        ld      a, h
-        and     7
-        ld      h, a
 ht_st:
         ld      (hz_tgt), hl
         ret
@@ -1015,6 +1021,7 @@ hz_mir  DB      0                       ; 1: the right fork's bends mirror the v
 hz_t0   DW      0                       ; (about the target at the swap's end)
 hz_traw DW      0                       ; the target before mirroring
 hz_off  DW      0                       ; added to the target (after a right fork)
+hz_trk  DB      0                       ; 1: the fork's swap done, the view tracks again
 pan_p0  DW      0                       ; road position where the pan started
 pan_len DB      0                       ; positions to the end of that bend
 rc_tab  DB      0
